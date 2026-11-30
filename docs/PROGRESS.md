@@ -1,126 +1,126 @@
-# THEO DÕI TIẾN ĐỘ TRIỂN KHAI DỰ ÁN (IMPLEMENTATION PROGRESS)
+# PROJECT IMPLEMENTATION PROGRESS
 
-_(Bám sát Lộ trình 6 giai đoạn tại Mục 15.1 và 12 kịch bản nghiệm thu tại Mục 15.2 của `SYSTEM_DESIGN.md`)_
+_(Aligned strictly with the 6-Phase Roadmap in Section 15.1 and the 12 Acceptance Test Cases in Section 15.2 of `SYSTEM_DESIGN.md`)_
 
-> **Hướng dẫn sử dụng:** Cập nhật trạng thái `[ ]` thành `[x]` ngay sau khi hoàn thành và kiểm chứng thực tế từng hạng mục. Tài liệu tham chiếu cần nạp cho từng giai đoạn được ghi rõ ở đầu mỗi mục để tối ưu hóa ngữ cảnh.
-
----
-
-## Tổng quan 6 Giai đoạn triển khai (Mục 15.1)
-
-| Giai đoạn | Hạng mục công việc chính                                                        | Ưu tiên |     Trạng thái     |
-| :-------: | :------------------------------------------------------------------------------ | :-----: | :----------------: |
-| **GĐ 1**  | Firmware an toàn cục bộ trên ESP32-DevKit (chưa cần WiFi/MQTT)                  | **P0**  | `[ ]` Chưa bắt đầu |
-| **GĐ 2**  | Hạ tầng Backend, Mosquitto & PostgreSQL (9 bảng + MQTT Ingest)                  | **P0**  | `[ ]` Chưa bắt đầu |
-| **GĐ 3**  | Hàng đợi NVS Offline & Đồng bộ NTP trên ESP32-DevKit                            | **P0**  | `[ ]` Chưa bắt đầu |
-| **GĐ 4**  | FCM Outbox, HTTPS Tunnel & React PWA giám sát cơ bản (Hoàn chỉnh MVP)           | **P0**  | `[ ]` Chưa bắt đầu |
-| **GĐ 5**  | Điều khiển từ xa & Quản trị trên React PWA (`cmd/ack`, `config/ack`, `OFFLINE`) | **P1**  | `[ ]` Chưa bắt đầu |
-| **GĐ 6**  | Tích hợp ESP32-CAM chụp và đồng bộ ảnh sự cố qua UART & HTTP                    | **P2**  | `[ ]` Chưa bắt đầu |
+> **Usage Guide:** Update `[ ]` to `[x]` immediately after implementing and verifying each item in practice. The exact specification files required for each phase are listed at the top of every section to minimize context window overhead.
 
 ---
 
-## Giai đoạn 1: Firmware an toàn cục bộ trên ESP32-DevKit (`P0`)
+## 6-Phase Implementation Overview (Section 15.1)
 
-_Tài liệu cần đọc: `docs/00_OVERVIEW.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`_
-
-- [ ] **An toàn khởi động & GPIO (`setup()`):** Cấu hình ngay dòng lệnh đầu tiên ngắt toàn bộ Relay bơm (`GPIO26`), Còi (`GPIO27`), Đèn LED (`GPIO25`); khởi tạo cảm biến trên cụm ADC1 (`GPIO34` lửa, `GPIO35` khói MQ-2, `GPIO32` gas MQ-6) và nút nhấn vật lý tắt còi (`GPIO33`, `INPUT_PULLUP`, chống dội phím 50 ms).
-- [ ] **Đọc & lọc nhiễu ADC (chu kỳ cứng 1s):** Đọc 5 mẫu cách nhau 10 ms/cảm biến, tính trimmed mean (bỏ max/min, lấy trung bình 3 mẫu giữa), chuẩn hóa ADC `0–4095` (đảo `4095 - raw` nếu cảm biến lửa xuất áp thấp khi gặp lửa).
-- [ ] **Phát hiện cảm biến lỗi (`Sensor Fault`):** Đánh dấu lỗi (`FLAME_SENSOR`, `SMOKE_SENSOR`, `GAS_SENSOR`) khi kẹt biên `0` hoặc `4095` liên tục đủ `FAULT_CYCLES = 10s` (gửi `null`, xóa bộ đếm vượt ngưỡng, khóa bơm tự động nếu lỗi cảm biến lửa); tự phục hồi sau 10 chu kỳ hợp lệ liên tiếp.
-- [ ] **Cờ làm nóng cảm biến khí (`mq_warmup`):** Trong `MQ_WARMUP_SEC = 60s` đầu sau cấp nguồn, tạm bỏ qua so ngưỡng MQ-2/MQ-6 nhưng **vẫn giám sát cảm biến lửa hồng ngoại ngay từ giây đầu tiên**.
-- [ ] **Máy trạng thái phát hiện cháy (5 trạng thái):** Triển khai đầy đủ chuyển đổi `NORMAL` ↔ `WARNING` (`WARN_CYCLES = 3s`) ↔ `ALARM_GAS` / `ALARM_FIRE` (`confirm_cycles_n = 5s` mặc định) → `COOLDOWN` (`COOLDOWN_SEC = 60s`) → `NORMAL` với hysteresis phục hồi `< 0.9 × ngưỡng` đủ `CLEAR_CYCLES = 5s`; sinh `event_id` (UUID v4), `rev`, `alarm_seq`, `peak_*`.
-- [ ] **Máy trạng thái máy bơm hợp nhất (7 trạng thái):** Triển khai `IDLE`, `MANUAL_RUNNING`, `AUTO_RUNNING`, `AUTO_HOLD` (`pump_hold_sec = 10s`), `AUTO_REST` (`PUMP_REST_SEC = 10s`), `OVERRIDE_HOLD` (`60s`), `LOCKOUT` (sau `PUMP_MAX_CYCLES = 3` lượt báo `PUMP_LIMIT`); **khóa cứng bơm khi ở `ALARM_GAS`**.
-- [ ] **Nút nhấn vật lý tắt còi & Hardware Watchdog:** Tách cờ `alarm_silenced` (chỉ tắt còi, giữ nguyên đèn LED và bơm; tự kêu lại khi leo thang/tái phát); kích hoạt Hardware Task Watchdog Timer `10 giây`.
-- [ ] **Tiêu chí nghiệm thu GĐ 1:** Rút hoàn toàn mạng WiFi, mạch vẫn tự phát hiện lửa/gas, chống báo giả dưới `N` giây (`TC-01`, `TC-02`, `TC-03`, `TC-04`, `TC-05`), bật còi/bơm đúng luật và tự ngắt an toàn.
+|   Phase     | Core Work Package                                                                 | Priority |       Status        |
+| :---------: | :-------------------------------------------------------------------------------- | :------: | :-----------------: |
+| **Phase 1** | Local safety firmware on `ESP32-DevKit` (no WiFi/MQTT required)                   |  **P0**  | `[ ]` Not started   |
+| **Phase 2** | Backend, Mosquitto & PostgreSQL infrastructure (9 tables + MQTT Ingest)           |  **P0**  | `[ ]` Not started   |
+| **Phase 3** | Offline NVS incident queue & NTP sync on `ESP32-DevKit`                           |  **P0**  | `[ ]` Not started   |
+| **Phase 4** | FCM Outbox, HTTPS Tunnel & core monitoring React PWA (Complete MVP)               |  **P0**  | `[ ]` Not started   |
+| **Phase 5** | Remote control & administration on React PWA (`cmd/ack`, `config/ack`, `OFFLINE`) |  **P1**  | `[ ]` Not started   |
+| **Phase 6** | `ESP32-CAM` scene photo capture & synchronization over UART & HTTP                |  **P2**  | `[ ]` Not started   |
 
 ---
 
-## Giai đoạn 2: Hạ tầng Backend, Mosquitto & PostgreSQL (`P0`)
+## Phase 1: Local Safety Firmware on `ESP32-DevKit` (`P0`)
 
-_Tài liệu cần đọc: `docs/00_OVERVIEW.md`, `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/04_DATABASE_SCHEMA.md`, `docs/07_OPS_SECURITY_AND_QA.md`_
+_Required specs: `docs/00_OVERVIEW.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`_
 
-- [ ] **Dựng PostgreSQL & Migration 9 bảng:** Tạo đầy đủ 9 bảng (`users`, `fcm_tokens`, `devices`, `device_configs`, `sensor_readings`, `device_commands`, `incidents`, `incident_media`, `notifications`) kèm toàn bộ `PK`, `FK`, `UQ`, `CHECK`, Indexes và 2 Partial Unique Indexes (`uq_one_pending_cmd_per_device`, `uq_one_open_incident_per_device`); seed tài khoản `INIT_ADMIN_USER`.
-- [ ] **Cấu hình Eclipse Mosquitto:** Thiết lập `mosquitto.conf` (`allow_anonymous false`, `persistence true`, `max_queued_messages 1000`), tạo `password_file` và `acl_file` phân quyền `backend` và khóa thiết bị theo mẫu `fire/%u/...`.
-- [ ] **Kết nối WiFi & MQTT cơ bản trên ESP32-DevKit:** Kết nối MQTT `clean_session = true`, `keepalive = 30s`, khai báo LWT `{"v": 1, "online": false}` (QoS 1, `retain = true`); publish `telemetry` (5s khi `NORMAL`, 1s khi sự cố, tức thời khi đổi trạng thái/ngõ ra), `event` (QoS 1) và `status` heartbeat (30s).
-- [ ] **MQTT Ingest trên Backend:** Kết nối persistent session (`clean_session = false`, `client_id = "fire-backend-main"`), trích xuất `device_id` từ đường dẫn topic, kiểm tra schema JSON `v: 1`.
-- [ ] **Lưu trữ & Khử trùng lặp dữ liệu:**
-  - Xử lý `telemetry` → lưu `sensor_readings` (`recorded_at = NOW()`) và cập nhật `devices.faults`, `last_seen_at`.
-  - Xử lý `event` → upsert `incidents` **chỉ khi `incoming.rev > db.rev`**; tự động đóng sự cố `OPEN` cũ bằng `DEVICE_REBOOT` nếu xuất hiện `event_id` mới đang mở; xử lý ước lượng giờ `is_time_estimated`.
-  - Xử lý `status` → cập nhật `ONLINE`/`OFFLINE` (bỏ qua làm mới `last_seen_at` nếu gói MQTT có cờ `retain = true` và `online = true`).
-- [ ] **Job dọn dẹp `sensor_readings` & `/api/health`:** Cài đặt job xóa mẫu cảm biến cũ hơn 30 ngày (1 lần/ngày) và endpoint kiểm tra sức khỏe DB + MQTT.
-- [ ] **Tiêu chí nghiệm thu GĐ 2:** ESP32 gửi dữ liệu thật vào DB; khởi động lại ESP32, khởi động lại Backend hoặc gửi lặp bản tin MQTT không sinh dữ liệu rác/trùng.
+- [ ] **Fail-Safe Boot & GPIO Init (`setup()`):** On the very first line of `setup()`, de-energize Pump Relay (`GPIO26`), Buzzer (`GPIO27`), and Warning LED (`GPIO25`); initialize `ADC1` sensor channels (`GPIO34` flame, `GPIO35` MQ-2 smoke, `GPIO32` MQ-6 gas) and physical silence button (`GPIO33`, `INPUT_PULLUP`, 50 ms software debounce).
+- [ ] **ADC Sampling & Noise Filtering (hard 1s cycle):** Sample 5 readings spaced 10 ms apart per sensor, compute trimmed mean (drop min/max, average middle 3), normalize 12-bit ADC `0–4095` (invert `4095 - raw` if flame sensor outputs active-low voltage near flame).
+- [ ] **Sensor Fault Detection (`Sensor Fault`):** Flag sensor faults (`FLAME_SENSOR`, `SMOKE_SENSOR`, `GAS_SENSOR`) when pinned at dead-band rails `0` or `4095` continuously for `FAULT_CYCLES = 10s` (emit `null`, reset breach counter, disable automatic pump on `FLAME_SENSOR` fault); auto-recover after 10 consecutive valid cycles.
+- [ ] **Gas Heater Warm-up Flag (`mq_warmup`):** During the first `MQ_WARMUP_SEC = 60s` after power-on, bypass MQ-2/MQ-6 threshold evaluation while **monitoring the IR flame sensor immediately from second zero**.
+- [ ] **5-State Fire Detection FSM:** Implement full transitions `NORMAL` ↔ `WARNING` (`WARN_CYCLES = 3s`) ↔ `ALARM_GAS` / `ALARM_FIRE` (`confirm_cycles_n = 5s` default) → `COOLDOWN` (`COOLDOWN_SEC = 60s`) → `NORMAL` with `< 0.9 × threshold` recovery hysteresis across `CLEAR_CYCLES = 5s`; generate `event_id` (UUID v4), `rev`, `alarm_seq`, `peak_*`.
+- [ ] **Unified 7-State Pump FSM:** Implement `IDLE`, `MANUAL_RUNNING`, `AUTO_RUNNING`, `AUTO_HOLD` (`pump_hold_sec = 10s`), `AUTO_REST` (`PUMP_REST_SEC = 10s`), `OVERRIDE_HOLD` (`60s`), and `LOCKOUT` (emit `"PUMP_LIMIT"` after `PUMP_MAX_CYCLES = 3` cycles); **hard-inhibit pump in `ALARM_GAS`**.
+- [ ] **Physical Silence Button & Hardware Watchdog:** Isolate `alarm_silenced` flag (mutes buzzer only, preserves LED and pump; auto-unsilences on escalation/re-alarm); arm `10-second` Hardware Task Watchdog Timer.
+- [ ] **Phase 1 Acceptance Gate:** With WiFi completely disconnected, board detects flame/gas, rejects transient spikes `< N` seconds (`TC-01`, `TC-02`, `TC-03`, `TC-04`, `TC-05`), drives buzzer/pump per rules, and shuts off safely.
 
 ---
 
-## Giai đoạn 3: Hàng đợi NVS Offline & Đồng bộ NTP trên ESP32-DevKit (`P0`)
+## Phase 2: Backend, Mosquitto & PostgreSQL Infrastructure (`P0`)
 
-_Tài liệu cần đọc: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`, `docs/07_OPS_SECURITY_AND_QA.md`_
+_Required specs: `docs/00_OVERVIEW.md`, `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/04_DATABASE_SCHEMA.md`, `docs/07_OPS_SECURITY_AND_QA.md`_
 
-- [ ] **Đồng bộ thời gian NTP:** Cấu hình NTP UTC trên ESP32, kiểm tra mốc hợp lệ `epoch > 1700000000` (nếu chưa có NTP thì gửi `started_at = null` / `closed_at = null` để Backend tự gán kèm `is_time_estimated = TRUE`).
-- [ ] **Hàng đợi vòng 10 ô sự cố trong NVS (Coalescing):** Khi mất kết nối MQTT, lưu/ghi đè ảnh chụp tích lũy mới nhất theo `event_id` vào đúng ô NVS của sự cố đó (tối đa 10 sự cố độc lập); chỉ xóa khỏi NVS sau khi nhận `PUBACK` từ Mosquitto.
-- [ ] **Xử lý sự cố treo khi Reboot (`DEVICE_REBOOT`):** Lưu `open_event_id` vào NVS khi mở sự cố; nếu khởi động lại thấy còn `open_event_id` chưa đóng, tự đẩy bản tin đóng sự cố cũ (`closed = true`, `close_reason = "DEVICE_REBOOT"`) vào hàng đợi NVS.
-- [ ] **Reconnect Backoff không chặn:** Triển khai kết nối lại WiFi/MQTT theo chu kỳ tăng dần `1s → 2s → 4s → 8s → ... → tối đa 60s` (+ jitter `0–500 ms`), hoàn toàn không làm trễ chu kỳ đọc cảm biến 1 giây.
-- [ ] **Tiêu chí nghiệm thu GĐ 3:** Rút nguồn WiFi Router, gây cháy thử nghiệm đến khi tự tắt, bật lại Router → sự cố tự đồng bộ đầy đủ lên DB (`TC-06`, `TC-07`).
-
----
-
-## Giai đoạn 4: FCM Outbox, HTTPS Tunnel & React PWA giám sát cơ bản (`P0` — Hoàn chỉnh MVP)
-
-_Tài liệu cần đọc: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`, `docs/07_OPS_SECURITY_AND_QA.md`_
-
-- [ ] **API Xác thực & FCM Token trên Backend:** Triển khai `POST /api/auth/login` (bcrypt/argon2, JWT 8h, khóa 15 phút sau 5 lần sai mật khẩu `423`), `GET /api/auth/me`, `POST /api/fcm-tokens` (upsert đổi chủ sở hữu `user_id`) và `DELETE /api/fcm-tokens` (thu hồi khi đăng xuất).
-- [ ] **API Giám sát trên Backend:** Triển khai `GET /api/status` (tính động cờ `latest_reading.stale`), `GET /api/devices/{id}/readings` (hỗ trợ `bucket_sec`, tối đa 1.500 điểm), `GET /api/incidents` và `GET /api/incidents/{event_id}`.
-- [ ] **Cơ chế DB Outbox & Job nền đẩy FCM (mỗi 2s):** Chèn nguyên tử `notifications` (`ON CONFLICT (user_id, dedupe_key) DO NOTHING`) trong cùng transaction cập nhật `incidents`; tích hợp Firebase Admin SDK đẩy FCM HTTP v1 multi-device fan-out, dọn token chết `404 UNREGISTERED` / `400` và retry backoff 5 bước (`5s → 15 phút`).
-- [ ] **Khởi tạo React PWA & Service Worker:** Cấu hình React + Vite + `vite-plugin-pwa` + `manifest.webmanifest` + `firebase-messaging-sw.js` (xử lý `notificationclick` mở thẳng `/incidents/{event_id}`); luồng đăng nhập/đăng xuất gắn liền với đăng ký/thu hồi `fcm_tokens`.
-- [ ] **Các màn hình giám sát cốt lõi trên React PWA:** Trang Tổng quan Dashboard (polling `/api/status` mỗi 3 giây, hiển thị trạng thái cảm biến, `system_state`, `pump_on`, `alarm_on`, `mq_warmup`, `faults`), Biểu đồ lịch sử cảm biến, Danh sách sự cố và Chi tiết sự cố `/incidents/{event_id}`.
-- [ ] **Xuất bản HTTPS Tunnel:** Phục vụ bản build tĩnh `dist/` từ Backend và mở `Tailscale Funnel` hoặc `Cloudflare Tunnel` cho `/` và `/api` (chặn `/device-api` từ ngoài LAN).
-- [ ] **Tiêu chí nghiệm thu GĐ 4 (MVP):** Phát hiện cháy → chữa cháy tại chỗ → lưu DB → nhận Web Push trên điện thoại → chạm thông báo mở thẳng trang sự cố trong React PWA; đăng xuất không còn nhận thông báo (`TC-08`, `TC-09`).
+- [ ] **PostgreSQL Setup & 9-Table Migrations:** Create all 9 tables (`users`, `fcm_tokens`, `devices`, `device_configs`, `sensor_readings`, `device_commands`, `incidents`, `incident_media`, `notifications`) with all `PK`, `FK`, `UQ`, `CHECK`, Indexes, and 2 Partial Unique Indexes (`uq_one_pending_cmd_per_device`, `uq_one_open_incident_per_device`); seed `INIT_ADMIN_USER`.
+- [ ] **Eclipse Mosquitto Configuration:** Configure `mosquitto.conf` (`allow_anonymous false`, `persistence true`, `max_queued_messages 1000`), provision `password_file` and `acl_file` authorizing `backend` and locking devices to `fire/%u/...`.
+- [ ] **Baseline WiFi & MQTT on `ESP32-DevKit`:** Connect with `clean_session = true`, `keepalive = 30s`, LWT `{"v": 1, "online": false}` (QoS 1, `retain = true`); publish `telemetry` (5s in `NORMAL`, 1s during incidents, immediate on state/output change), `event` (QoS 1), and `status` heartbeat (30s).
+- [ ] **Backend MQTT Ingest:** Connect with persistent session (`clean_session = false`, `client_id = "fire-backend-main"`), extract `device_id` strictly from topic path, and validate `v: 1` JSON schemas.
+- [ ] **Persistence & Idempotent Deduplication:**
+  - Ingest `telemetry` → insert `sensor_readings` (`recorded_at = NOW()`) and update `devices.faults`, `last_seen_at`.
+  - Ingest `event` → upsert `incidents` **iff `incoming.rev > db.rev`**; auto-close stale `OPEN` incident with `DEVICE_REBOOT` if a new open `event_id` arrives; enforce `is_time_estimated` timestamp rules.
+  - Ingest `status` → update `ONLINE`/`OFFLINE` (do NOT refresh `last_seen_at` if MQTT `retain == true` and `online == true`).
+- [ ] **`sensor_readings` Retention Job & `/api/health`:** Implement daily job deleting telemetry older than 30 days and `/api/health` checking PostgreSQL + MQTT liveness.
+- [ ] **Phase 2 Acceptance Gate:** ESP32 persists live data into PostgreSQL; rebooting ESP32, restarting Backend, or replaying duplicate MQTT packets creates zero duplicate/corrupt rows.
 
 ---
 
-## Giai đoạn 5: Điều khiển từ xa & Quản trị trên React PWA (`P1`)
+## Phase 3: Offline NVS Queue & NTP Sync on `ESP32-DevKit` (`P0`)
 
-_Tài liệu cần đọc: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`_
+_Required specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`, `docs/07_OPS_SECURITY_AND_QA.md`_
 
-- [ ] **Xử lý lệnh `cmd` & cấu hình `config` trên ESP32-DevKit:**
-  - Nhận `fire/{id}/cmd` (`PUMP_ON`, `PUMP_OFF`, `SILENCE_ALARM`), lưu vòng 8 `command_id` gần nhất chống chạy lặp, kiểm tra `expires_at` (chỉ khi đã có NTP hợp lệ), kiểm tra `ALARM_GAS` (`GAS_HAZARD`) và `LOCKOUT` (`PUMP_LOCKOUT`), phản hồi `cmd/ack` và phát ngay `telemetry` (`OUTPUT_CHANGE`).
-  - Nhận `fire/{id}/config` (retained), kiểm tra miền hợp lệ (`OUT_OF_RANGE`), so sánh `version > applied_version`, lưu NVS và phản hồi `config/ack` (`APPLIED`).
-- [ ] **API Điều khiển, Cấu hình & Job Timeout trên Backend:**
-  - Triển khai `POST /api/devices/{id}/commands`, `GET /api/commands/{command_id}`, `GET /api/devices/{id}/commands` và job nền quét `TIMEOUT` mỗi 2 giây (đánh dấu sau 10s, không tự gửi lại).
-  - Triển khai `GET` / `PUT /api/devices/{id}/config` (publish retained MQTT `fire/{id}/config` và xử lý `config/ack` cập nhật `applied_version`).
-- [ ] **Phát hiện thiết bị `OFFLINE` & Cảnh báo lỗi phần cứng:** Hoàn thiện job quét heartbeat quá 90 giây + xử lý LWT, sinh thông báo `DEVICE_OFFLINE_ALARM`, `DEVICE_OFFLINE`, `DEVICE_ONLINE`, `DEVICE_FAULT`.
-- [ ] **API Quản trị (`ADMIN`):** Triển khai `GET`/`POST`/`DELETE /api/devices`, `POST /api/devices/{id}/rotate-token` và `GET`/`POST`/`PATCH /api/users` (chặn tự khóa hoặc hạ quyền `ADMIN` hoạt động cuối cùng).
-- [ ] **Giao diện Điều khiển & Quản trị trên React PWA:**
-  - Cụm nút Bật bơm (chọn `duration_sec` 1–60s), Tắt bơm, Tắt còi tuân thủ nghiêm ngặt **Bảng quy tắc đồng bộ trạng thái bơm (cấm Optimistic UI)**.
-  - Trang Cấu hình ngưỡng cảm biến & thời gian bơm (hiển thị trạng thái đồng bộ `version` / `applied_version`), Trang Quản lý thiết bị và Trang Quản lý người dùng dành cho `ADMIN`.
-- [ ] **Tiêu chí nghiệm thu GĐ 5:** Giao diện React PWA hiển thị trung thực trạng thái bơm; chặn lệnh bật bơm khi rò gas (`GAS_HAZARD`); báo mất kết nối sau `<= 90s` (`TC-10`, `TC-11`, `TC-12`).
+- [ ] **NTP UTC Synchronization:** Configure UTC NTP sync on ESP32 and validate `epoch > 1700000000` (send `started_at = null` / `closed_at = null` when unsynced so Backend assigns server time with `is_time_estimated = TRUE`).
+- [ ] **10-Slot Coalescing Circular NVS Queue:** While MQTT is disconnected, write/overwrite the latest cumulative snapshot per `event_id` in its matching NVS slot (up to 10 distinct incidents); clear a slot ONLY after receiving MQTT `PUBACK`.
+- [ ] **Stale Open Incident Recovery on Reboot (`DEVICE_REBOOT`):** Persist `open_event_id` in NVS upon incident creation; if `setup()` detects an unclosed `open_event_id` after reboot, enqueue a closing snapshot (`closed = true`, `close_reason = "DEVICE_REBOOT"`) into NVS.
+- [ ] **Non-blocking Reconnect Backoff:** Retry WiFi/MQTT asynchronously using `1s → 2s → 4s → 8s → ... → max 60s` (+ `0–500 ms` jitter) with zero impact on the 1-second sensor/safety loop.
+- [ ] **Phase 3 Acceptance Gate:** Power off WiFi Router, run a test fire through full recovery, power Router back on → complete incident syncs accurately to PostgreSQL (`TC-06`, `TC-07`).
 
 ---
 
-## Giai đoạn 6: Tích hợp ESP32-CAM chụp và đồng bộ ảnh sự cố (`P2`)
+## Phase 4: FCM Outbox, HTTPS Tunnel & Core Monitoring React PWA (`P0` — Complete MVP)
 
-_Tài liệu cần đọc: `docs/03_FIRMWARE_ESP32_CAM_P2.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`_
+_Required specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`, `docs/07_OPS_SECURITY_AND_QA.md`_
 
-- [ ] **Giao tiếp UART không chặn trên ESP32-DevKit:** Gửi `START:<event_id>` khi vào `ALARM_*` và `STOP` khi sang `COOLDOWN` hoặc lùi từ `ALARM_FIRE` về `WARNING` qua `UART2` (`GPIO17`/`GPIO16`, `115200 8N1`); retry bất đồng bộ 500 ms × 3 lần, nếu lỗi thêm `"CAMERA"` vào `faults` mà không chặn vòng lặp bảo vệ.
-- [ ] **Firmware chụp & lưu thẻ SD trên ESP32-CAM:** Cấu hình MicroSD chế độ **1-bit** (`GPIO14`, `GPIO15`, `GPIO2`), giao tiếp UART (`GPIO13` RX, `GPIO4` TX, tránh `GPIO12`), chụp 1 ảnh VGA JPEG/giây lưu `/events/<event_id>/<seq>.jpg` + `index.txt` (giới hạn 60 ảnh hoặc 120s/sự cố; tự dọn sự cố cũ đã đồng bộ khi SD > 85%) và gửi MQTT `status` heartbeat + LWT.
-- [ ] **Đồng bộ ảnh HTTP LAN & Endpoint `/device-api`:**
-  - Backend: triển khai `POST /device-api/events/{event_id}/images` (xác thực SHA-256 Device Token, chỉ cho phép IP LAN, kiểm tra JPEG `<= 200 KB`, tự sinh đường dẫn tệp chống Path Traversal, trả `200 {"duplicate": true}` nếu trùng), `POST /device-api/events/{event_id}/images/complete` (cập nhật `image_sync_status = 'SYNCED'` và xếp hàng thông báo `INCIDENT_PHOTO`), và `GET /api/media/{media_id}`.
-  - ESP32-CAM: tác vụ nền tải ảnh bù theo backoff `2s → 5s → 15s → 60s` (giữ lại thử sau 5s nếu gặp `404 EVENT_NOT_FOUND`), gọi `/complete` khi hoàn tất.
-- [ ] **Hiển thị chuỗi ảnh trên React PWA:** Tải và hiển thị bộ sưu tập ảnh hiện trường kèm mốc `captured_at` ngay trong trang `/incidents/{event_id}` (tải qua JWT header) khi chạm từ thông báo đẩy `INCIDENT_PHOTO`.
-- [ ] **Tiêu chí nghiệm thu GĐ 6:** Khi có báo động, trang sự cố trên React PWA hiển thị đầy đủ chuỗi ảnh hiện trường và nhận thông báo `INCIDENT_PHOTO` khi đồng bộ xong (kể cả đồng bộ bù sau khi mất mạng).
+- [ ] **Backend Auth & FCM Token APIs:** Implement `POST /api/auth/login` (`bcrypt`/`argon2`, 8h JWT, 15m lockout `423` after 5 failed attempts), `GET /api/auth/me`, `POST /api/fcm-tokens` (upsert reassigning `user_id`), and `DELETE /api/fcm-tokens` (revoke on logout).
+- [ ] **Backend Monitoring APIs:** Implement `GET /api/status` (dynamically computing `latest_reading.stale`), `GET /api/devices/{id}/readings` (supporting `bucket_sec`, max 1,500 points), `GET /api/incidents`, and `GET /api/incidents/{event_id}`.
+- [ ] **Transactional DB Outbox & 2s FCM Sender Job:** Atomically insert `notifications` (`ON CONFLICT (user_id, dedupe_key) DO NOTHING`) inside incident/device transactions; dispatch FCM HTTP v1 multi-device fan-out via Firebase Admin SDK, deactivate dead `404 UNREGISTERED` / `400` tokens, and apply 5-step retry backoff (`5s → 15m`).
+- [ ] **React PWA Bootstrap & Service Worker:** Configure React + Vite + `vite-plugin-pwa` + `manifest.webmanifest` + `firebase-messaging-sw.js` (`notificationclick` deep-linking to `/incidents/{event_id}`); wire login/logout flows to register/revoke `fcm_tokens`.
+- [ ] **Core Monitoring Views on React PWA:** Dashboard (polling `/api/status` every 3s, rendering sensor values, `system_state`, `pump_on`, `alarm_on`, `mq_warmup`, `faults`), Sensor History Charts, Incident List, and Incident Detail `/incidents/{event_id}`.
+- [ ] **HTTPS Tunnel Publishing:** Serve static `dist/` from Backend and expose `/` and `/api` via `Tailscale Funnel` or `Cloudflare Tunnel` (blocking `/device-api` from non-LAN sources).
+- [ ] **Phase 4 Acceptance Gate (MVP):** Fire detected → local suppression → DB persisted → mobile Web Push received → tap opens incident page in React PWA; logged-out device stops receiving pushes (`TC-08`, `TC-09`).
 
 ---
 
-## Danh sách Kiểm thử Nghiệm thu Tổng thể (Mục 15.2)
+## Phase 5: Remote Control & Administration on React PWA (`P1`)
 
-- [ ] **TC-01:** Báo cháy và bật bơm tự động khi **đã tắt WiFi Router**.
-- [ ] **TC-02:** Chống báo động giả khi quét lửa nhanh `1–2 giây`.
-- [ ] **TC-03:** Giữ bơm thêm `pump_hold_sec` (10s) → `COOLDOWN` (60s) → `NORMAL` sau khi dập lửa.
-- [ ] **TC-04:** Báo động rò rỉ khí gas `ALARM_GAS` — còi/đèn bật, **máy bơm tuyệt đối không bật**.
-- [ ] **TC-05:** Chạy/nghỉ tối đa 3 lượt bơm rồi ngắt sang `LOCKOUT` kèm lỗi `PUMP_LIMIT`.
-- [ ] **TC-06:** Cháy và kết thúc khi mất WiFi → cấp lại WiFi tự đồng bộ 1 sự cố đóng kèm đủ thông báo FCM không lặp.
-- [ ] **TC-07:** Nhấn `RST` khi đang bơm → tắt bơm/còi ngay lập tức, đóng sự cố cũ bằng `DEVICE_REBOOT`.
-- [ ] **TC-08:** Cảm biến cao liên tục 3 phút chỉ gửi **đúng 1 FCM**; chạm mở thẳng `/incidents/{event_id}`; đăng xuất ngừng nhận FCM.
-- [ ] **TC-09:** Mất Internet (còn LAN) → xem được sự cố trên LAN ngay; có Internet lại FCM tự retry gửi thành công.
-- [ ] **TC-10:** Bật bơm thủ công 15s khi `NORMAL` → `PENDING` → `EXECUTED` → `ĐANG BẬT` theo `telemetry` → tự tắt sau 15s.
-- [ ] **TC-11:** Lệnh `PUMP_ON` khi `ALARM_GAS` bị từ chối `GAS_HAZARD`; khi rút nguồn ESP32 báo `409` hoặc `TIMEOUT` sau 10s, UI không báo bật giả.
-- [ ] **TC-12:** Rút dây analog cảm biến lửa quá 10s → gửi `flame = null`, lỗi `FLAME_SENSOR`, không bật bơm giả, `ADMIN` nhận `DEVICE_FAULT`.
+_Required specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`_
+
+- [ ] **`cmd` & `config` Handling on `ESP32-DevKit`:**
+  - Subscribe `fire/{id}/cmd` (`PUMP_ON`, `PUMP_OFF`, `SILENCE_ALARM`), deduplicate via 8-entry `command_id` RAM ring buffer, enforce `expires_at` (only when NTP is valid), enforce `ALARM_GAS` (`GAS_HAZARD`) and `LOCKOUT` (`PUMP_LOCKOUT`) guards, publish `cmd/ack` and immediate `telemetry` (`OUTPUT_CHANGE`).
+  - Subscribe `fire/{id}/config` (retained), validate safe bounds (`OUT_OF_RANGE`), apply when `version > applied_version`, persist in NVS, and reply `config/ack` (`APPLIED`).
+- [ ] **Backend Command, Config & Timeout Scanner APIs:**
+  - Implement `POST /api/devices/{id}/commands`, `GET /api/commands/{command_id}`, `GET /api/devices/{id}/commands`, and the 2-second `TIMEOUT` sweep job (marks expired after 10s, never auto-retries).
+  - Implement `GET` / `PUT /api/devices/{id}/config` (publish retained `fire/{id}/config` and update `applied_version` upon `config/ack`).
+- [ ] **`OFFLINE` Watchdog & Hardware Fault Alerts:** Complete 90-second heartbeat watchdog + LWT handler, enqueuing `DEVICE_OFFLINE_ALARM`, `DEVICE_OFFLINE`, `DEVICE_ONLINE`, and `DEVICE_FAULT`.
+- [ ] **`ADMIN` Management APIs:** Implement `GET`/`POST`/`DELETE /api/devices`, `POST /api/devices/{id}/rotate-token`, and `GET`/`POST`/`PATCH /api/users` (preventing self-lockout or demoting/disabling the last active `ADMIN`).
+- [ ] **Remote Control & Admin Views on React PWA:**
+  - Pump On (`duration_sec` 1–60s), Pump Off, and Silence Alarm controls strictly obeying the **Pump State Synchronization UI Matrix (No Optimistic UI)**.
+  - Threshold & Pump Config screen (showing `version` vs `applied_version` sync badge), Device Management screen, and User Management screen (`ADMIN` only).
+- [ ] **Phase 5 Acceptance Gate:** React PWA accurately reflects hardware pump state; blocks `PUMP_ON` during gas leak (`GAS_HAZARD`); detects device offline within `<= 90s` (`TC-10`, `TC-11`, `TC-12`).
+
+---
+
+## Phase 6: `ESP32-CAM` Scene Photo Capture & Sync (`P2`)
+
+_Required specs: `docs/03_FIRMWARE_ESP32_CAM_P2.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`_
+
+- [ ] **Non-blocking UART on `ESP32-DevKit`:** Send `START:<event_id>` upon entering `ALARM_*` and `STOP` upon entering `COOLDOWN` or stepping down from `ALARM_FIRE` to `WARNING` over `UART2` (`GPIO17`/`GPIO16`, `115200 8N1`); retry asynchronously `500 ms × 3`, appending `"CAMERA"` to `faults` on failure without blocking safety control.
+- [ ] **Capture & 1-Bit MicroSD Firmware on `ESP32-CAM`:** Initialize MicroSD in **1-bit mode** (`GPIO14`, `GPIO15`, `GPIO2`), wire UART (`GPIO13` RX, `GPIO4` TX, avoid `GPIO12`), capture 1 VGA JPEG/s to `/events/<event_id>/<seq>.jpg` + `index.txt` (capped at 60 frames or 120s/incident; evict oldest synced incident when SD > 85%), and publish MQTT `status` heartbeat + LWT.
+- [ ] **LAN HTTP Photo Sync & `/device-api` Endpoints:**
+  - Backend: implement `POST /device-api/events/{event_id}/images` (`SHA-256` Device Token auth, LAN IP guard, JPEG validation `<= 200 KB`, server-generated path preventing Path Traversal, `200 {"duplicate": true}` on duplicate), `POST /device-api/events/{event_id}/images/complete` (sets `image_sync_status = 'SYNCED'` and enqueues `INCIDENT_PHOTO`), and `GET /api/media/{media_id}`.
+  - `ESP32-CAM`: background uploader with `2s → 5s → 15s → 60s` backoff (retain & retry in 5s on `404 EVENT_NOT_FOUND`), calling `/complete` once all frames are uploaded.
+- [ ] **Incident Photo Gallery on React PWA:** Fetch and render the scene photo sequence with `captured_at` timestamps inside `/incidents/{event_id}` (fetched via Bearer JWT header into Object URLs) upon tapping `INCIDENT_PHOTO` notifications.
+- [ ] **Phase 6 Acceptance Gate:** During alarms, `/incidents/{event_id}` displays the full scene photo sequence and delivers `INCIDENT_PHOTO` push once synced (including post-outage backfill).
+
+---
+
+## Master Acceptance Test Checklist (Section 15.2)
+
+- [ ] **TC-01:** Autonomous fire alarm and water pump activation while **WiFi Router is powered OFF**.
+- [ ] **TC-02:** Zero false alarm when sweeping flame/light briefly for `1–2 seconds`.
+- [ ] **TC-03:** Post-fire `pump_hold_sec` (10s) → `COOLDOWN` (60s) → `NORMAL` transition after flame is extinguished.
+- [ ] **TC-04:** Gas leak alarm `ALARM_GAS` — buzzer/LED active, **water pump strictly OFF**.
+- [ ] **TC-05:** Runs/rests across max 3 pump cycles, then enters `LOCKOUT` and reports `"PUMP_LIMIT"`.
+- [ ] **TC-06:** Fire starts and ends while WiFi is OFF → restoring WiFi syncs 1 closed incident and delivers non-duplicated FCM pushes.
+- [ ] **TC-07:** Pressing physical `RST` while pumping → immediately turns pump/buzzer OFF on boot and closes prior incident with `DEVICE_REBOOT`.
+- [ ] **TC-08:** Sensor high continuously for 3 minutes sends **exactly 1 FCM push**; tap opens `/incidents/{event_id}`; logout stops pushes.
+- [ ] **TC-09:** WAN Internet down (LAN up) → incident visible immediately on LAN PWA; restoring Internet auto-retries and delivers FCM push.
+- [ ] **TC-10:** Manual 15s pump on in `NORMAL` → `PENDING` → `EXECUTED` → `PUMP ON` via `telemetry` → auto-off after 15s.
+- [ ] **TC-11:** `PUMP_ON` during `ALARM_GAS` rejected with `GAS_HAZARD`; unplugged ESP32 returns `409` or `TIMEOUT` after 10s without false ON UI.
+- [ ] **TC-12:** Disconnecting flame sensor analog wire > 10s → emits `flame = null`, `"FLAME_SENSOR"` fault, no false pumping, `ADMIN` receives `DEVICE_FAULT`.

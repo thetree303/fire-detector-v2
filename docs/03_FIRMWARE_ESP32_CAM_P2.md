@@ -1,79 +1,81 @@
-# 03. FIRMWARE ESP32-CAM: CHỤP ẢNH HIỆN TRƯỜNG & ĐỒNG BỘ HTTP (TÙY CHỌN P2)
-*(Trích xuất nguyên bản từ `SYSTEM_DESIGN.md` — Mục 6.7, thông số ESP32-CAM tại Phụ lục B và các quy ước liên quan từ Mục 6.1–6.6, 11.4; xem tổng quan tại `docs/00_OVERVIEW.md`)*
+# 03. ESP32-CAM FIRMWARE: SCENE PHOTO CAPTURE & HTTP SYNC (OPTIONAL P2)
+
+_(Extracted verbatim in logic from `SYSTEM_DESIGN.md` — Section 6.7, `ESP32-CAM` specs in Appendix B, and cross-referenced rules from Sections 6.1–6.6, 11.4; see system overview in `docs/00_OVERVIEW.md`)_
 
 ---
 
-## 6.7. Giao tiếp nội bộ ESP32-DevKit ↔ ESP32-CAM và luồng đồng bộ ảnh (Tùy chọn P2)
+## 6.7. Internal `ESP32-DevKit` ↔ `ESP32-CAM` UART Protocol & Photo Sync Flow (Optional P2)
 
-Hai mạch nối trực tiếp bằng dây UART (3.3V, nối chung `GND`, `115200 8N1`):
+Both boards connect directly over 3.3V UART (shared `GND`, `115200 8N1`):
 
-- **Chân kết nối đề xuất:** `ESP32-DevKit GPIO17 (TX2)` → `ESP32-CAM GPIO13 (RX)`; `ESP32-DevKit GPIO16 (RX2)` ← `ESP32-CAM GPIO4 (TX)`. Thẻ nhớ SD trên ESP32-CAM chạy ở **chế độ 1-bit** (`CLK=GPIO14`, `CMD=GPIO15`, `D0=GPIO2`) để giải phóng chân `GPIO4` và `GPIO13` (tránh dùng `GPIO12` vì là chân strapping khi boot).
-- **Tập lệnh ASCII (kết thúc bằng `\n`):**
-  - DevKit → CAM: `START:<event_id>` (bắt đầu chụp), `STOP` (dừng chụp).
-  - CAM → DevKit: `ACK:START:<event_id>`, `ACK:STOP`, hoặc `ERR:<mã_lỗi>` (`SD_FAIL`, `CAM_FAIL`).
-- **Quy tắc không chặn (Non-blocking):** Nếu không nhận được `ACK` sau 500 ms, tác vụ giao tiếp trên DevKit thử gửi lại tối đa 3 lần (bằng bộ đếm thời gian bất đồng bộ, **tuyệt đối không dùng `delay()` chặn vòng lặp cảm biến**). Quá 3 lần thất bại thì ghi mã `"CAMERA"` vào mảng `faults` và tiếp tục vận hành còi/bơm bình thường. (Nếu hệ thống không lắp ESP32-CAM, Backend tự bỏ qua cảnh báo lỗi `CAMERA` khi khu vực đó chưa đăng ký thiết bị loại `CAMERA`).
-- **Quy tắc chụp và tải ảnh trên ESP32-CAM:**
-  1. Khi nhận `START:<event_id>`, camera chụp **1 ảnh JPEG/giây** (độ phân giải VGA `640×480`, dung lượng ~20–40 KB/ảnh), lưu vào thẻ SD tại `/events/<event_id>/<seq>.jpg` (`seq` bắt đầu từ `0`) và ghi trạng thái vào `/events/<event_id>/index.txt`.
-  2. Để tránh tràn thẻ nhớ và nghẽn mạng nếu mất lệnh `STOP`, mỗi sự cố giới hạn tối đa **60 ảnh hoặc 120 giây**. Khi thẻ SD đầy (> 85%), camera xóa thư mục sự cố cũ nhất **đã đồng bộ xong** (không xóa ảnh chưa gửi).
-  3. Tác vụ nền trên camera đọc các ảnh chưa gửi và gọi `POST /device-api/events/{event_id}/images` trong mạng LAN. Nếu Backend trả `404 EVENT_NOT_FOUND` (do bản tin MQTT `event` từ DevKit chưa kịp tới Backend), camera giữ ảnh lại và thử lại sau 5 giây. Khi đã nhận `STOP` và tải xong toàn bộ ảnh của sự cố, camera gọi `POST /device-api/events/{event_id}/images/complete` kèm tổng số ảnh `total`.
+- **Pin Wiring:** `ESP32-DevKit GPIO17 (TX2)` → `ESP32-CAM GPIO13 (RX)`; `ESP32-DevKit GPIO16 (RX2)` ← `ESP32-CAM GPIO4 (TX)`. The MicroSD slot on `ESP32-CAM` MUST operate in **1-bit SD_MMC mode** (`CLK=GPIO14`, `CMD=GPIO15`, `D0=GPIO2`) to free `GPIO4` and `GPIO13` (avoid `GPIO12` because it is a boot flash-voltage strapping pin).
+- **ASCII Command Set (`\n`-terminated):**
+  - DevKit → CAM: `START:<event_id>` (begin burst capture), `STOP` (stop burst capture).
+  - CAM → DevKit: `ACK:START:<event_id>`, `ACK:STOP`, or `ERR:<error_code>` (`SD_FAIL`, `CAM_FAIL`).
+- **Strict Non-blocking Rule:** If DevKit does not receive `ACK` within 500 ms, its UART task retries up to 3 times using asynchronous `millis()` timers (**NEVER use blocking `delay()` inside or blocking the sensor loop**). After 3 failed attempts, DevKit appends `"CAMERA"` to its `faults` array and continues buzzer/pump operation unimpeded. (If a zone has no `CAMERA` registered in PostgreSQL, Backend silently ignores `"CAMERA"` fault codes for that zone.)
+- **Capture, Storage, and Upload Rules on `ESP32-CAM`:**
+  1. Upon receiving `START:<event_id>`, the camera captures **1 JPEG frame per second** (VGA `640×480`, ~20–40 KB/frame), writes each frame to MicroSD at `/events/<event_id>/<seq>.jpg` (`seq` starting at `0`), and logs sync state in `/events/<event_id>/index.txt`.
+  2. To prevent MicroSD exhaustion and LAN saturation if `STOP` is missed, each incident burst is hard-capped at **60 frames or 120 seconds** (whichever comes first). When MicroSD occupancy exceeds `85%`, firmware evicts the oldest incident directory **whose upload is already completed** (MUST NEVER delete unsynced photos).
+  3. A background upload task reads unsynced frames from MicroSD and sends `POST /device-api/events/{event_id}/images` over internal LAN. If Backend returns `404 EVENT_NOT_FOUND` (because DevKit's MQTT `event` packet has not arrived yet), the camera retains the photo and retries after 5 seconds. Once `STOP` has been received (or burst cap reached) AND all frames for that incident have been uploaded, the camera calls `POST /device-api/events/{event_id}/images/complete` passing `total`.
 
 ---
 
-## Quy tắc Retry Backoff, Timestamp, MQTT Heartbeat & Xác thực HTTP của ESP32-CAM
-*(Tổng hợp đối chiếu nguyên bản từ Mục 6.1, 6.2, 6.3, 6.5, 6.6 và 11.4)*
+## Retry Backoff, Timestamp, MQTT Heartbeat & HTTP Auth Rules for `ESP32-CAM`
 
-### 1. Cơ chế Retry Backoff và Chống trùng lặp khi Upload ảnh (Mục 6.6)
+_(Consolidated verbatim in logic from Sections 6.1, 6.2, 6.3, 6.5, 6.6, and 11.4)_
 
-| Luồng dữ liệu       | Cơ chế gửi lại khi lỗi/mất mạng                                                           | Cơ chế chống ghi nhận trùng lặp                                                                                       |
-| :------------------ | :---------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------- |
-| **Upload ảnh (P2)** | Lưu file JPEG và danh sách trạng thái trong thẻ SD; thử lại HTTP POST theo backoff `2s → 5s → 15s → 60s` | Ràng buộc `UNIQUE (event_id, sequence_no)` trong CSDL; nếu gửi trùng ảnh đã lưu, Backend trả `200 OK {"duplicate": true}` để camera đánh dấu đã gửi |
+### 1. Photo Upload Retry Backoff & Idempotency (Section 6.6)
 
-### 2. Xác thực HTTP & Định dạng Endpoint nhận ảnh (Mục 6.1 & 11.4)
+| Stream                | Offline Buffering & Retry Mechanism                                                                       | Deduplication / Idempotency Guarantee                                                                                                      |
+| :-------------------- | :-------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Photo Upload (P2)** | Persist JPEG files and sync manifest on MicroSD; retry HTTP POST with backoff `2s → 5s → 15s → 60s`       | PostgreSQL `UNIQUE (event_id, sequence_no)`; on duplicate upload, Backend returns `200 OK {"duplicate": true}` so camera marks frame synced |
 
-- **Xác thực HTTP cho ESP32-CAM:** Khi quản trị viên tạo thiết bị loại `CAMERA` (`POST /api/devices`), Backend sinh ngẫu nhiên một `api_token` dài 32 byte (mã hóa hex 64 ký tự), chỉ trả về **một lần duy nhất** để nạp vào firmware và chỉ lưu bản băm `SHA-256` vào cột `devices.api_token_hash`. Camera gửi kèm header `Authorization: Bearer <device_token>` trong mạng LAN nội bộ.
-- **Nhóm API `/device-api` (chỉ nhận kết nối từ mạng LAN nội bộ):**
+### 2. HTTP Authentication & Media Upload Endpoints (Sections 6.1 & 11.4)
 
-| Method | Endpoint                                        | Xác thực                         | Mục đích                              | Request chính                                                                                                | Response chính                                                                                                                                                                |
-| :----- | :---------------------------------------------- | :------------------------------- | :------------------------------------ | :----------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST` | `/device-api/events/{event_id}/images`          | Device Token (`CAMERA`, chỉ LAN) | ESP32-CAM tải lên 1 ảnh JPEG thô      | Header `Content-Type: image/jpeg`, `X-Seq: 0`, `X-Captured-At: 1764470002`; Body nhị phân JPEG (`<= 200 KB`) | `201 {"stored": true}`; `200 {"duplicate": true}` nếu `(event_id, seq)` đã tồn tại; `403` khác `zone_code` hoặc gọi ngoài LAN; `404 EVENT_NOT_FOUND` (camera giữ lại thử sau) |
-| `POST` | `/device-api/events/{event_id}/images/complete` | Device Token (`CAMERA`, chỉ LAN) | Báo hoàn tất chuỗi ảnh của sự cố      | `{"total": 18}`                                                                                              | `200 {"image_sync_status": "SYNCED"}` nếu đủ số lượng; `200 {"image_sync_status": "PENDING", "missing_seq": [4, 5]}` nếu còn thiếu                                            |
+- **HTTP Device Token Authentication:** When an `ADMIN` creates a `CAMERA` device (`POST /api/devices`), Backend generates a random 32-byte `api_token` (64-char hex string), returns it **once only** for flashing into `ESP32-CAM` firmware, and stores only its `SHA-256` hash in `devices.api_token_hash`. The camera MUST send `Authorization: Bearer <device_token>` over internal LAN.
+- **`/device-api` Endpoint Contracts (Internal LAN Only):**
 
-### 3. Đồng bộ thời gian NTP cho `X-Captured-At` (Mục 6.5)
+| Method | Endpoint                                        | Auth                             | Purpose                                  | Request Contract                                                                                               | Response Contract                                                                                                                                                                   |
+| :----- | :---------------------------------------------- | :------------------------------- | :--------------------------------------- | :------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST` | `/device-api/events/{event_id}/images`          | Device Token (`CAMERA`, LAN only)| Upload 1 raw JPEG frame from `ESP32-CAM` | Headers `Content-Type: image/jpeg`, `X-Seq: 0`, `X-Captured-At: 1764470002`; Raw JPEG binary body (`<= 200 KB`) | `201 {"stored": true}`; `200 {"duplicate": true}` if `(event_id, seq)` exists; `403` mismatched `zone_code` or non-LAN source; `404 EVENT_NOT_FOUND` (camera retains & retries in 5s)|
+| `POST` | `/device-api/events/{event_id}/images/complete` | Device Token (`CAMERA`, LAN only)| Signal completion of incident burst      | `{"total": 18}`                                                                                                | `200 {"image_sync_status": "SYNCED"}` if all frames present; `200 {"image_sync_status": "PENDING", "missing_seq": [4, 5]}` if frames are still missing                               |
 
-- Khi có mạng, ESP32-CAM đồng bộ giờ UTC qua NTP (`pool.ntp.org` hoặc NTP nội bộ LAN). Thiết bị coi đồng hồ là hợp lệ nếu `epoch > 1700000000`.
-- Nếu camera vừa khởi động lại trong mạng cô lập chưa có NTP, gửi header `X-Captured-At` rỗng; Backend tự gán thời điểm máy chủ nhận được và bật cờ `is_time_estimated = TRUE`. Nếu timestamp lệch về tương lai quá 5 phút so với giờ máy chủ, Backend cũng thay bằng giờ máy chủ và bật `is_time_estimated = TRUE`.
+### 3. NTP Time Synchronization for `X-Captured-At` (Section 6.5)
 
-### 4. MQTT Status Heartbeat & LWT trên ESP32-CAM (Mục 6.2 & 6.3)
+- When network access is available, `ESP32-CAM` syncs UTC time via NTP (`pool.ntp.org` or LAN NTP server). Firmware considers its RTC valid iff `epoch > 1700000000`.
+- If the camera cold-boots in an isolated network without NTP, it MUST send an empty `X-Captured-At` header; Backend substitutes server reception time and sets `is_time_estimated = TRUE`. If `X-Captured-At` is more than 5 minutes in the future relative to server UTC time, Backend also replaces it with server time and sets `is_time_estimated = TRUE`.
 
-- ESP32-CAM kết nối tới Mosquitto (`:1883` trong LAN) bằng `username` = `device_id` (ví dụ `cam-01`), `clean_session = true`, `keepalive = 30s`, reconnect backoff không chặn `1s → 2s → 4s → 8s → ... → tối đa 60s` (+ jitter `0–500 ms`).
-- Khai báo LWT trên `fire/{id}/status` (QoS 1, `retain = true`):
+### 4. MQTT Status Heartbeat & LWT on `ESP32-CAM` (Sections 6.2 & 6.3)
+
+- `ESP32-CAM` connects to Mosquitto (`:1883` on LAN) using `username` = `device_id` (e.g., `cam-01`), `clean_session = true`, `keepalive = 30s`, and non-blocking reconnect backoff `1s → 2s → 4s → 8s → ... → max 60s` (+ `0–500 ms` jitter).
+- Configure LWT on `fire/{id}/status` (QoS 1, `retain = true`):
   ```json
   { "v": 1, "online": false }
   ```
-- Gửi heartbeat ngay lúc kết nối và lặp lại mỗi **30 giây/lần** lên `fire/{id}/status` (QoS 1, `retain = true`), có thể kèm thông tin thẻ SD và số ảnh chờ đồng bộ:
+- Publish heartbeat immediately upon connect and every **30 seconds** thereafter on `fire/{id}/status` (QoS 1, `retain = true`), optionally including MicroSD health and unsynced frame count:
   ```json
   { "v": 1, "online": true, "uptime_ms": 987654, "fw": "1.0.0", "rssi": -62, "sd_ok": true, "pending_images": 0 }
   ```
 
 ---
 
-## Thông số phần cứng & Sơ đồ chân ESP32-CAM (Phụ lục B)
+## `ESP32-CAM` Hardware Specifications & Pin Assignment (Appendix B)
 
-> Các thông số linh kiện và gán chân dưới đây là cấu hình tham chiếu an toàn cho ESP32, nhóm cần đối chiếu lại với sơ đồ chân của module thực tế mua về trước khi cấp nguồn.
+> Verify actual module pinouts before applying power.
 
-### 1. Danh mục linh kiện khối Camera (từ Bảng B.1)
+### 1. Camera Subsystem BOM (from Table B.1)
 
-| Nhóm                 | Linh kiện đề xuất                                                 | Lưu ý kỹ thuật bắt buộc khi lắp ráp                                                                                     |
-| :------------------- | :---------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| **Khối Camera (P2)** | `ESP32-CAM` (AI-Thinker OV2640) + Thẻ MicroSD `<= 16 GB` (FAT32)  | Cấp nguồn `5V >= 2A` ổn định riêng cho ESP32-CAM để tránh sụt áp khởi động lại (brown-out) khi bật WiFi và ghi thẻ SD   |
+| Subsystem             | Recommended Component                                             | Mandatory Power & Assembly Notes                                                                                           |
+| :-------------------- | :---------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| **Camera Node (`P2`)**| `ESP32-CAM` (AI-Thinker OV2640) + `<= 16 GB` MicroSD card (FAT32) | Supply dedicated regulated `5V >= 2A` power to `ESP32-CAM` to prevent brown-out resets during concurrent WiFi TX & SD I/O  |
 
-### 2. Bảng phân bổ chân kết nối trên ESP32-CAM (từ Mục 6.7 & Bảng B.2)
+### 2. `ESP32-CAM` GPIO Pin Allocation (from Section 6.7 & Table B.2)
 
-| Chức năng trên ESP32-CAM       | Chân ESP32-CAM | Kết nối tới / Chế độ                  | Ghi chú an toàn phần cứng                                                                                  |
-| :----------------------------- | :------------: | :------------------------------------ | :--------------------------------------------------------------------------------------------------------- |
-| UART RX (nhận lệnh `START`/`STOP`) |   `GPIO13`     | Nối với `GPIO17` (`TX2`) của DevKit   | Giao tiếp UART `3.3V`, `115200 8N1`; bắt buộc nối chung `GND` giữa hai mạch                                |
-| UART TX (gửi `ACK`/`ERR`)      |    `GPIO4`     | Nối với `GPIO16` (`RX2`) của DevKit   | Được giải phóng nhờ chuyển thẻ SD sang chế độ 1-bit (lưu ý `GPIO4` trên AI-Thinker nối kèm đèn Flash LED) |
-| MicroSD Clock (`CLK`)          |   `GPIO14`     | SD_MMC **1-bit mode**                 | Chạy thẻ nhớ ở chế độ 1-bit để giải phóng `GPIO4` và `GPIO13`                                              |
-| MicroSD Command (`CMD`)        |   `GPIO15`     | SD_MMC **1-bit mode**                 | —                                                                                                          |
-| MicroSD Data 0 (`D0`)          |    `GPIO2`     | SD_MMC **1-bit mode**                 | —                                                                                                          |
-| Chân cấm dùng cho UART/ngoại vi |   `GPIO12`     | Không sử dụng (để hở)                 | **Tránh dùng `GPIO12`** vì là chân strapping quyết định điện áp Flash (`VDD_SDIO`) khi ESP32 khởi động     |
+| `ESP32-CAM` Function                    | `ESP32-CAM` Pin | Connection / Mode                     | Hardware Safety Notes                                                                                      |
+| :-------------------------------------- | :-------------: | :------------------------------------ | :--------------------------------------------------------------------------------------------------------- |
+| UART RX (receives `START`/`STOP`)       |    `GPIO13`     | Wired to DevKit `GPIO17` (`TX2`)      | `3.3V` UART, `115200 8N1`; MUST share common `GND` between both boards                                     |
+| UART TX (sends `ACK`/`ERR`)             |     `GPIO4`     | Wired to DevKit `GPIO16` (`RX2`)      | Freed by running MicroSD in 1-bit mode (note: `GPIO4` on AI-Thinker is also wired to the onboard Flash LED)|
+| MicroSD Clock (`CLK`)                   |    `GPIO14`     | SD_MMC **1-bit mode**                 | Run SD card in 1-bit mode to free `GPIO4` and `GPIO13`                                                     |
+| MicroSD Command (`CMD`)                 |    `GPIO15`     | SD_MMC **1-bit mode**                 | —                                                                                                          |
+| MicroSD Data 0 (`D0`)                   |     `GPIO2`     | SD_MMC **1-bit mode**                 | —                                                                                                          |
+| Reserved / Prohibited Strapping Pin     |    `GPIO12`     | Leave unconnected (floating)          | **MUST NOT use `GPIO12`** — boot strapping pin selecting internal flash voltage (`VDD_SDIO`) on ESP32      |

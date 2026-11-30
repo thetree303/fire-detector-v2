@@ -1,32 +1,33 @@
-# 04. THIẾT KẾ CƠ SỞ DỮ LIỆU POSTGRESQL (9 BẢNG & RÀNG BUỘC)
-*(Trích xuất nguyên bản từ `SYSTEM_DESIGN.md` — Toàn bộ Mục 10; xem tổng quan tại `docs/00_OVERVIEW.md`)*
+# 04. POSTGRESQL DATABASE SCHEMA (9 TABLES & CONSTRAINTS)
+
+_(Extracted verbatim in logic from `SYSTEM_DESIGN.md` — Full Section 10; see system overview in `docs/00_OVERVIEW.md`)_
 
 ---
 
-## 10. Database Design (Thiết kế cơ sở dữ liệu)
+## 10. Database Design
 
-Hệ thống sử dụng PostgreSQL gồm **9 bảng** chuẩn hóa, không lưu dữ liệu dư thừa. Quy ước: `PK` = Khóa chính, `FK` = Khóa ngoại, `UQ` = Ràng buộc duy nhất, `NN` = `NOT NULL`. Mọi mốc thời gian dùng kiểu `TIMESTAMPTZ` (lưu theo UTC).
+The system uses PostgreSQL with **9 normalized tables** and zero redundant state. Notation: `PK` = Primary Key, `FK` = Foreign Key, `UQ` = Unique Constraint, `NN` = `NOT NULL`. Every timestamp column MUST use `TIMESTAMPTZ` (stored in UTC).
 
-### 10.1. Sơ đồ quan hệ thực thể (ER Diagram)
+### 10.1. Entity-Relationship Diagram (ER Diagram)
 
 ```mermaid
 erDiagram
-    USERS ||--o{ FCM_TOKENS : "dang ky thiet bi push"
-    USERS ||--o{ DEVICE_CONFIGS : "cap nhat"
-    USERS ||--o{ DEVICE_COMMANDS : "phat lenh"
-    USERS ||--o{ INCIDENTS : "xac nhan xem"
-    USERS ||--o{ NOTIFICATIONS : "nhan thong bao"
+    USERS ||--o{ FCM_TOKENS : "registers push devices"
+    USERS ||--o{ DEVICE_CONFIGS : "updates"
+    USERS ||--o{ DEVICE_COMMANDS : "issues"
+    USERS ||--o{ INCIDENTS : "acknowledges"
+    USERS ||--o{ NOTIFICATIONS : "receives"
 
-    DEVICES ||--o| DEVICE_CONFIGS : "cau hinh boi"
-    DEVICES ||--o{ SENSOR_READINGS : "gui so lieu"
-    DEVICES ||--o{ DEVICE_COMMANDS : "nhan lenh"
-    DEVICES ||--o{ INCIDENTS : "phat hien"
-    DEVICES ||--o{ INCIDENT_MEDIA : "chup anh"
-    DEVICES |o--o{ NOTIFICATIONS : "canh bao thiet bi"
+    DEVICES ||--o| DEVICE_CONFIGS : "configured by"
+    DEVICES ||--o{ SENSOR_READINGS : "reports"
+    DEVICES ||--o{ DEVICE_COMMANDS : "receives"
+    DEVICES ||--o{ INCIDENTS : "detects"
+    DEVICES ||--o{ INCIDENT_MEDIA : "captures"
+    DEVICES |o--o{ NOTIFICATIONS : "triggers device alert"
 
-    INCIDENTS ||--o{ INCIDENT_MEDIA : "co bang chung anh"
-    INCIDENTS |o--o{ NOTIFICATIONS : "sinh thong bao"
-    INCIDENT_MEDIA |o--o{ NOTIFICATIONS : "tham chieu anh"
+    INCIDENTS ||--o{ INCIDENT_MEDIA : "has photo evidence"
+    INCIDENTS |o--o{ NOTIFICATIONS : "emits alert"
+    INCIDENT_MEDIA |o--o{ NOTIFICATIONS : "references photo"
 
     USERS {
         bigint user_id PK
@@ -92,173 +93,173 @@ erDiagram
     }
 ```
 
-### 10.2. Chi tiết các bảng dữ liệu
+### 10.2. Table Specifications
 
-#### 1) Bảng `users` (Tài khoản người dùng)
+#### 1) `users` Table (User Accounts)
 
-| Cột                     | Kiểu dữ liệu                          | Ràng buộc                                  | Mô tả                                                |
-| :---------------------- | :------------------------------------ | :----------------------------------------- | :--------------------------------------------------- |
-| `user_id`               | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                       | Mã định danh người dùng                              |
-| `username`              | `VARCHAR(50)`                         | `UQ, NN`                                   | Tên đăng nhập                                        |
-| `password_hash`         | `VARCHAR(255)`                        | `NN`                                       | Mật khẩu băm (`bcrypt` hoặc `argon2`)                |
-| `full_name`             | `VARCHAR(100)`                        | `NN`                                       | Họ và tên hiển thị                                   |
-| `role`                  | `VARCHAR(20)`                         | `NN, CHECK (role IN ('ADMIN','OPERATOR'))` | Vai trò phân quyền                                   |
-| `is_active`             | `BOOLEAN`                             | `NN, DEFAULT TRUE`                         | Cho phép đăng nhập và nhận thông báo đẩy             |
-| `failed_login_attempts` | `INT`                                 | `NN, DEFAULT 0, CHECK (>= 0)`              | Số lần nhập sai mật khẩu liên tiếp                   |
-| `locked_until`          | `TIMESTAMPTZ`                         | `NULL`                                     | Thời điểm hết hạn khóa tạm thời (sau 5 lần nhập sai) |
-| `created_at`            | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                        | Thời điểm tạo tài khoản                              |
+| Column                  | Data Type                             | Constraints                                | Description                                              |
+| :---------------------- | :------------------------------------ | :----------------------------------------- | :------------------------------------------------------- |
+| `user_id`               | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                       | Auto-incrementing user primary key                       |
+| `username`              | `VARCHAR(50)`                         | `UQ, NN`                                   | Unique login username                                    |
+| `password_hash`         | `VARCHAR(255)`                        | `NN`                                       | Hashed password (`bcrypt` or `argon2`)                   |
+| `full_name`             | `VARCHAR(100)`                        | `NN`                                       | Display name                                             |
+| `role`                  | `VARCHAR(20)`                         | `NN, CHECK (role IN ('ADMIN','OPERATOR'))` | Authorization role                                       |
+| `is_active`             | `BOOLEAN`                             | `NN, DEFAULT TRUE`                         | Permits login and FCM push delivery when `TRUE`          |
+| `failed_login_attempts` | `INT`                                 | `NN, DEFAULT 0, CHECK (>= 0)`              | Consecutive failed password attempts                     |
+| `locked_until`          | `TIMESTAMPTZ`                         | `NULL`                                     | Temporary lockout expiration (set after 5 failed logins) |
+| `created_at`            | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                        | Account creation timestamp                               |
 
-#### 2) Bảng `fcm_tokens` (Danh sách token nhận Web Push trên các thiết bị của người dùng)
+#### 2) `fcm_tokens` Table (Registered User Device Web Push Tokens)
 
-| Cột            | Kiểu dữ liệu                          | Ràng buộc                                   | Mô tả                                                                       |
-| :------------- | :------------------------------------ | :------------------------------------------ | :-------------------------------------------------------------------------- |
-| `token_id`     | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                        | Mã định danh bản ghi token                                                  |
-| `user_id`      | `BIGINT`                              | `NN, FK → users(user_id) ON DELETE CASCADE` | Chủ sở hữu hiện tại của phiên trình duyệt/PWA                               |
-| `token`        | `VARCHAR(512)`                        | `UQ, NN`                                    | Chuỗi FCM Registration Token do Firebase JS SDK cấp                         |
-| `device_label` | `VARCHAR(100)`                        | `NULL`                                      | Nhãn gợi nhớ thiết bị (vd `"Chrome Android"`, `"Edge Laptop"`, `"iOS PWA"`) |
-| `is_active`    | `BOOLEAN`                             | `NN, DEFAULT TRUE`                          | `FALSE` khi người dùng đăng xuất hoặc FCM báo `UNREGISTERED`                |
-| `created_at`   | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                         | Thời điểm đăng ký lần đầu                                                   |
-| `last_seen_at` | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                         | Lần gần nhất React PWA làm mới/xác nhận token                               |
+| Column         | Data Type                             | Constraints                                 | Description                                                                    |
+| :------------- | :------------------------------------ | :------------------------------------------ | :----------------------------------------------------------------------------- |
+| `token_id`     | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                        | Token record identifier                                                        |
+| `user_id`      | `BIGINT`                              | `NN, FK → users(user_id) ON DELETE CASCADE` | Current owner of this browser/PWA session                                      |
+| `token`        | `VARCHAR(512)`                        | `UQ, NN`                                    | FCM Registration Token issued by Firebase JS SDK                               |
+| `device_label` | `VARCHAR(100)`                        | `NULL`                                      | Human-readable device label (e.g., `"Chrome Android"`, `"Edge Laptop"`, `"iOS PWA"`) |
+| `is_active`    | `BOOLEAN`                             | `NN, DEFAULT TRUE`                          | Set to `FALSE` on user logout or when FCM returns `UNREGISTERED`               |
+| `created_at`   | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                         | Initial registration timestamp                                                 |
+| `last_seen_at` | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                         | Most recent timestamp React PWA refreshed/confirmed this token                 |
 
-- **Chỉ mục:** `INDEX idx_fcm_tokens_user_active ON fcm_tokens (user_id, is_active)` để truy vấn nhanh danh sách token còn hiệu lực khi đẩy thông báo.
+- **Indexes:** `INDEX idx_fcm_tokens_user_active ON fcm_tokens (user_id, is_active)` for fast lookup of active tokens during outbox dispatch.
 
-#### 3) Bảng `devices` (Danh mục thiết bị biên IoT)
+#### 3) `devices` Table (Edge IoT Device Registry)
 
-| Cột              | Kiểu dữ liệu   | Ràng buộc                                                       | Mô tả                                                                |
-| :--------------- | :------------- | :-------------------------------------------------------------- | :------------------------------------------------------------------- |
-| `device_id`      | `VARCHAR(50)`  | `PK`                                                            | Mã thiết bị (vd `dk-01`, `cam-01`), **trùng với MQTT username**      |
-| `device_type`    | `VARCHAR(20)`  | `NN, CHECK (device_type IN ('CONTROLLER','CAMERA'))`            | `CONTROLLER` = ESP32-DevKit; `CAMERA` = ESP32-CAM                    |
-| `device_name`    | `VARCHAR(100)` | `NN`                                                            | Tên gợi nhớ (vd `"Bộ điều khiển Phòng Lab"`)                         |
-| `zone_code`      | `VARCHAR(50)`  | `NN`                                                            | Mã khu vực lắp đặt (dùng ghép cặp DevKit và Camera cùng khu vực)     |
-| `status`         | `VARCHAR(10)`  | `NN, DEFAULT 'OFFLINE', CHECK (status IN ('ONLINE','OFFLINE'))` | Trạng thái kết nối mạng hiện tại                                     |
-| `last_seen_at`   | `TIMESTAMPTZ`  | `NULL`                                                          | Thời điểm nhận bản tin trực tiếp gần nhất                            |
-| `offline_since`  | `TIMESTAMPTZ`  | `NULL`                                                          | Mốc bắt đầu chuyển sang `OFFLINE` (`NULL` khi đang `ONLINE`)         |
-| `faults`         | `JSONB`        | `NN, DEFAULT '[]'::jsonb`                                       | Danh sách mã lỗi phần cứng hiện tại (tách biệt với `status` kết nối) |
-| `api_token_hash` | `CHAR(64)`     | `NULL`                                                          | Mã băm SHA-256 của Device Token HTTP (chỉ dùng cho `CAMERA`)         |
-| `created_at`     | `TIMESTAMPTZ`  | `NN, DEFAULT NOW()`                                             | Thời điểm đăng ký thiết bị                                           |
+| Column           | Data Type      | Constraints                                                     | Description                                                                   |
+| :--------------- | :------------- | :-------------------------------------------------------------- | :---------------------------------------------------------------------------- |
+| `device_id`      | `VARCHAR(50)`  | `PK`                                                            | Unique device ID (e.g., `dk-01`, `cam-01`), **MUST equal MQTT `username`**    |
+| `device_type`    | `VARCHAR(20)`  | `NN, CHECK (device_type IN ('CONTROLLER','CAMERA'))`            | `CONTROLLER` = `ESP32-DevKit`; `CAMERA` = `ESP32-CAM`                         |
+| `device_name`    | `VARCHAR(100)` | `NN`                                                            | Human-readable label (e.g., `"Lab Main Controller"`)                          |
+| `zone_code`      | `VARCHAR(50)`  | `NN`                                                            | Zone identifier (pairs a `CONTROLLER` and `CAMERA` within the same zone)      |
+| `status`         | `VARCHAR(10)`  | `NN, DEFAULT 'OFFLINE', CHECK (status IN ('ONLINE','OFFLINE'))` | Current network connectivity state                                            |
+| `last_seen_at`   | `TIMESTAMPTZ`  | `NULL`                                                          | Timestamp of the most recent live non-retained packet                         |
+| `offline_since`  | `TIMESTAMPTZ`  | `NULL`                                                          | Timestamp when device transitioned to `OFFLINE` (`NULL` while `ONLINE`)       |
+| `faults`         | `JSONB`        | `NN, DEFAULT '[]'::jsonb`                                       | Active hardware fault code array (orthogonal to connectivity `status`)        |
+| `api_token_hash` | `CHAR(64)`     | `NULL`                                                          | `SHA-256` hex digest of HTTP Device Token (populated ONLY for `CAMERA`)       |
+| `created_at`     | `TIMESTAMPTZ`  | `NN, DEFAULT NOW()`                                             | Device provisioning timestamp                                                 |
 
-- **Ràng buộc bảng & Chỉ mục:** `UNIQUE (zone_code, device_type)` (mỗi khu vực tối đa 1 bộ điều khiển và 1 camera); Index `(status)`.
+- **Table Constraints & Indexes:** `UNIQUE (zone_code, device_type)` (at most 1 controller and 1 camera per zone); Index `(status)`.
 
-#### 4) Bảng `device_configs` (Cấu hình ngưỡng của thiết bị điều khiển)
+#### 4) `device_configs` Table (Controller Threshold & Pump Configuration)
 
-Quan hệ `1 – 0..1` với `devices` (chỉ tạo cho thiết bị `device_type = 'CONTROLLER'`).
+`1 – 0..1` relationship with `devices` (created ONLY for `device_type = 'CONTROLLER'`).
 
-| Cột                     | Kiểu dữ liệu  | Ràng buộc                                       | Mô tả                                                  |
-| :---------------------- | :------------ | :---------------------------------------------- | :----------------------------------------------------- |
-| `device_id`             | `VARCHAR(50)` | `PK, FK → devices(device_id) ON DELETE CASCADE` | Thiết bị nhận cấu hình                                 |
-| `flame_trigger_level`   | `INT`         | `NN, CHECK (BETWEEN 500 AND 4000)`              | Ngưỡng lửa                                             |
-| `smoke_threshold`       | `INT`         | `NN, CHECK (BETWEEN 300 AND 4000)`              | Ngưỡng khói                                            |
-| `gas_threshold`         | `INT`         | `NN, CHECK (BETWEEN 300 AND 4000)`              | Ngưỡng gas                                             |
-| `confirm_cycles_n`      | `INT`         | `NN, CHECK (BETWEEN 3 AND 20)`                  | Số chu kỳ xác nhận liên tiếp                           |
-| `max_pump_duration_sec` | `INT`         | `NN, CHECK (BETWEEN 5 AND 300)`                 | Thời gian chạy tối đa mỗi lượt bơm tự động             |
-| `pump_hold_sec`         | `INT`         | `NN, CHECK (BETWEEN 0 AND 60)`                  | Thời gian giữ bơm thêm sau khi hết lửa                 |
-| `version`               | `INT`         | `NN, DEFAULT 1, CHECK (version >= 1)`           | Phiên bản cấu hình do Backend tăng dần mỗi lần sửa     |
-| `applied_version`       | `INT`         | `NN, DEFAULT 0, CHECK (applied_version >= 0)`   | Phiên bản mới nhất ESP32 đã xác nhận qua `config/ack`  |
-| `updated_by_user_id`    | `BIGINT`      | `FK → users(user_id) ON DELETE SET NULL, NULL`  | Quản trị viên cập nhật gần nhất                        |
-| `updated_at`            | `TIMESTAMPTZ` | `NN, DEFAULT NOW()`                             | Thời điểm sửa cấu hình                                 |
+| Column                  | Data Type     | Constraints                                     | Description                                                              |
+| :---------------------- | :------------ | :---------------------------------------------- | :----------------------------------------------------------------------- |
+| `device_id`             | `VARCHAR(50)` | `PK, FK → devices(device_id) ON DELETE CASCADE` | Target controller device                                                 |
+| `flame_trigger_level`   | `INT`         | `NN, CHECK (BETWEEN 500 AND 4000)`              | Flame trigger threshold                                                  |
+| `smoke_threshold`       | `INT`         | `NN, CHECK (BETWEEN 300 AND 4000)`              | Smoke trigger threshold                                                  |
+| `gas_threshold`         | `INT`         | `NN, CHECK (BETWEEN 300 AND 4000)`              | Gas trigger threshold                                                    |
+| `confirm_cycles_n`      | `INT`         | `NN, CHECK (BETWEEN 3 AND 20)`                  | Required consecutive confirmation cycles                                 |
+| `max_pump_duration_sec` | `INT`         | `NN, CHECK (BETWEEN 5 AND 300)`                 | Max duration per automatic pump cycle (seconds)                          |
+| `pump_hold_sec`         | `INT`         | `NN, CHECK (BETWEEN 0 AND 60)`                  | Post-fire pump hold duration after flame clears (seconds)                |
+| `version`               | `INT`         | `NN, DEFAULT 1, CHECK (version >= 1)`           | Monotonically increasing config version incremented by Backend on update |
+| `applied_version`       | `INT`         | `NN, DEFAULT 0, CHECK (applied_version >= 0)`   | Latest config version confirmed by ESP32 via `config/ack`                |
+| `updated_by_user_id`    | `BIGINT`      | `FK → users(user_id) ON DELETE SET NULL, NULL`  | `ADMIN` user who last updated this config                                |
+| `updated_at`            | `TIMESTAMPTZ` | `NN, DEFAULT NOW()`                             | Last configuration update timestamp                                      |
 
-#### 5) Bảng `sensor_readings` (Chuỗi thời gian dữ liệu cảm biến)
+#### 5) `sensor_readings` Table (Time-Series Sensor Telemetry)
 
-| Cột            | Kiểu dữ liệu                          | Ràng buộc                                                                              | Mô tả                                       |
-| :------------- | :------------------------------------ | :------------------------------------------------------------------------------------- | :------------------------------------------ |
-| `reading_id`   | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                                                                   | Khóa tự tăng                                |
-| `device_id`    | `VARCHAR(50)`                         | `NN, FK → devices(device_id) ON DELETE CASCADE`                                        | Thiết bị `CONTROLLER` gửi dữ liệu           |
-| `recorded_at`  | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                                                                    | Thời điểm máy chủ nhận bản tin              |
-| `flame`        | `SMALLINT`                            | `NULL, CHECK (flame BETWEEN 0 AND 4095)`                                               | Giá trị lửa (`NULL` khi cảm biến lửa lỗi)   |
-| `smoke`        | `SMALLINT`                            | `NULL, CHECK (smoke BETWEEN 0 AND 4095)`                                               | Giá trị khói (`NULL` khi MQ-2 lỗi)          |
-| `gas`          | `SMALLINT`                            | `NULL, CHECK (gas BETWEEN 0 AND 4095)`                                                 | Giá trị gas (`NULL` khi MQ-6 lỗi)           |
-| `system_state` | `VARCHAR(12)`                         | `NN, CHECK (system_state IN ('NORMAL','WARNING','ALARM_GAS','ALARM_FIRE','COOLDOWN'))` | Trạng thái máy trạng thái tại thời điểm gửi |
-| `pump_on`      | `BOOLEAN`                             | `NN`                                                                                   | Trạng thái relay máy bơm thực tế            |
-| `alarm_on`     | `BOOLEAN`                             | `NN`                                                                                   | Trạng thái còi báo động thực tế             |
-| `mq_warmup`    | `BOOLEAN`                             | `NN, DEFAULT FALSE`                                                                    | Đang trong 60 giây làm nóng cảm biến MQ     |
+| Column         | Data Type                             | Constraints                                                                            | Description                                             |
+| :------------- | :------------------------------------ | :------------------------------------------------------------------------------------- | :------------------------------------------------------ |
+| `reading_id`   | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                                                                   | Auto-incrementing reading ID                            |
+| `device_id`    | `VARCHAR(50)`                         | `NN, FK → devices(device_id) ON DELETE CASCADE`                                        | Reporting `CONTROLLER` device                           |
+| `recorded_at`  | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                                                                    | Server reception timestamp                              |
+| `flame`        | `SMALLINT`                            | `NULL, CHECK (flame BETWEEN 0 AND 4095)`                                               | Normalized flame value (`NULL` on flame sensor fault)   |
+| `smoke`        | `SMALLINT`                            | `NULL, CHECK (smoke BETWEEN 0 AND 4095)`                                               | Normalized smoke value (`NULL` on MQ-2 fault)           |
+| `gas`          | `SMALLINT`                            | `NULL, CHECK (gas BETWEEN 0 AND 4095)`                                                 | Normalized gas value (`NULL` on MQ-6 fault)             |
+| `system_state` | `VARCHAR(12)`                         | `NN, CHECK (system_state IN ('NORMAL','WARNING','ALARM_GAS','ALARM_FIRE','COOLDOWN'))` | Device safety FSM state at emission                     |
+| `pump_on`      | `BOOLEAN`                             | `NN`                                                                                   | Actual physical pump relay control state                |
+| `alarm_on`     | `BOOLEAN`                             | `NN`                                                                                   | Actual physical audible buzzer state                    |
+| `mq_warmup`    | `BOOLEAN`                             | `NN, DEFAULT FALSE`                                                                    | `TRUE` during initial 60s MQ sensor heater warm-up      |
 
-- **Chỉ mục & Chiến lược lưu trữ phù hợp đồ án:** Đánh chỉ mục `INDEX idx_readings_device_time ON sensor_readings (device_id, recorded_at DESC)` để lấy bản ghi mới nhất tức thời (`LIMIT 1`) và truy vấn theo khoảng thời gian. Một tác vụ nền chạy mỗi ngày 1 lần thực hiện `DELETE FROM sensor_readings WHERE recorded_at < NOW() - INTERVAL '30 days'`. Với chu kỳ 5 giây/mẫu, 30 ngày của 1 thiết bị chỉ chiếm ~518.000 dòng (~45 MB), PostgreSQL xử lý rất nhẹ mà không cần phân vùng bảng hay TimescaleDB.
+- **Indexes & Retention Policy:** Create `INDEX idx_readings_device_time ON sensor_readings (device_id, recorded_at DESC)` for instant latest-row lookup (`LIMIT 1`) and time-window chart queries. A daily background job runs `DELETE FROM sensor_readings WHERE recorded_at < NOW() - INTERVAL '30 days'`. At 1 sample per 5 seconds, 30 days for 1 device totals ~518,000 rows (~45 MB), handled effortlessly by standard PostgreSQL without table partitioning or TimescaleDB.
 
-#### 6) Bảng `device_commands` (Lịch sử lệnh điều khiển máy bơm và còi)
+#### 6) `device_commands` Table (Remote Pump & Buzzer Command History)
 
-| Cột                 | Kiểu dữ liệu                          | Ràng buộc                                                                                       | Mô tả                                                                                       |
+| Column              | Data Type                             | Constraints                                                                                     | Description                                                                                 |
 | :------------------ | :------------------------------------ | :---------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
-| `command_id`        | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                                                                            | Mã lệnh (truyền xuống MQTT `cmd`)                                                           |
-| `device_id`         | `VARCHAR(50)`                         | `NN, FK → devices(device_id) ON DELETE CASCADE`                                                 | Thiết bị `CONTROLLER` nhận lệnh                                                             |
-| `issued_by_user_id` | `BIGINT`                              | `NULL, FK → users(user_id) ON DELETE SET NULL`                                                  | Người dùng phát lệnh                                                                        |
-| `command_type`      | `VARCHAR(20)`                         | `NN, CHECK (command_type IN ('PUMP_ON','PUMP_OFF','SILENCE_ALARM'))`                            | Loại lệnh điều khiển                                                                        |
-| `duration_sec`      | `INT`                                 | `NULL, CHECK (duration_sec BETWEEN 1 AND 60)`                                                   | Bắt buộc có giá trị khi `command_type = 'PUMP_ON'`                                          |
-| `status`            | `VARCHAR(10)`                         | `NN, DEFAULT 'PENDING', CHECK (status IN ('PENDING','EXECUTED','REJECTED','TIMEOUT','FAILED'))` | Trạng thái thực thi lệnh                                                                    |
-| `reject_reason`     | `VARCHAR(50)`                         | `NULL`                                                                                          | Lý do thiết bị từ chối (`GAS_HAZARD`, `PUMP_LOCKOUT`, `NOT_IN_ALARM`, `EXPIRED`, `INVALID`) |
-| `issued_at`         | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                                                                             | Thời điểm phát lệnh                                                                         |
-| `expires_at`        | `TIMESTAMPTZ`                         | `NN`                                                                                            | Hạn hiệu lực của lệnh (`issued_at + 10s`)                                                   |
-| `acked_at`          | `TIMESTAMPTZ`                         | `NULL`                                                                                          | Thời điểm nhận phản hồi `cmd/ack`                                                           |
+| `command_id`        | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                                                                            | Command ID (published in MQTT `cmd`)                                                        |
+| `device_id`         | `VARCHAR(50)`                         | `NN, FK → devices(device_id) ON DELETE CASCADE`                                                 | Target `CONTROLLER` device                                                                  |
+| `issued_by_user_id` | `BIGINT`                              | `NULL, FK → users(user_id) ON DELETE SET NULL`                                                  | User who issued the command                                                                 |
+| `command_type`      | `VARCHAR(20)`                         | `NN, CHECK (command_type IN ('PUMP_ON','PUMP_OFF','SILENCE_ALARM'))`                            | Remote command type                                                                         |
+| `duration_sec`      | `INT`                                 | `NULL, CHECK (duration_sec BETWEEN 1 AND 60)`                                                   | Required when `command_type = 'PUMP_ON'`; `NULL` otherwise                                  |
+| `status`            | `VARCHAR(10)`                         | `NN, DEFAULT 'PENDING', CHECK (status IN ('PENDING','EXECUTED','REJECTED','TIMEOUT','FAILED'))` | Command lifecycle status                                                                    |
+| `reject_reason`     | `VARCHAR(50)`                         | `NULL`                                                                                          | Device rejection code (`GAS_HAZARD`, `PUMP_LOCKOUT`, `NOT_IN_ALARM`, `EXPIRED`, `INVALID`)  |
+| `issued_at`         | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                                                                             | Command creation timestamp                                                                  |
+| `expires_at`        | `TIMESTAMPTZ`                         | `NN`                                                                                            | Command expiration deadline (`issued_at + 10s`)                                             |
+| `acked_at`          | `TIMESTAMPTZ`                         | `NULL`                                                                                          | Timestamp when `cmd/ack` was received                                                       |
 
-- **Ràng buộc bảng & Chỉ mục:**
+- **Table Constraints & Indexes:**
   - `CHECK ((command_type = 'PUMP_ON' AND duration_sec IS NOT NULL) OR (command_type <> 'PUMP_ON' AND duration_sec IS NULL))`
-  - Chỉ mục duy nhất một phần `CREATE UNIQUE INDEX uq_one_pending_cmd_per_device ON device_commands (device_id) WHERE status = 'PENDING'` (đảm bảo không gửi chồng chéo nhiều lệnh chưa phản hồi vào cùng một thiết bị).
+  - Partial Unique Index: `CREATE UNIQUE INDEX uq_one_pending_cmd_per_device ON device_commands (device_id) WHERE status = 'PENDING'` (guarantees at most 1 in-flight unacknowledged command per device).
   - Index `(device_id, issued_at DESC)`.
 
-#### 7) Bảng `incidents` (Hồ sơ và vòng đời sự kiện cháy / rò rỉ gas)
+#### 7) `incidents` Table (Fire / Gas Leak Incident Records & Lifecycle)
 
-| Cột                       | Kiểu dữ liệu  | Ràng buộc                                                                      | Mô tả                                                                        |
-| :------------------------ | :------------ | :----------------------------------------------------------------------------- | :--------------------------------------------------------------------------- |
-| `event_id`                | `UUID`        | `PK`                                                                           | UUID v4 do ESP32-DevKit sinh khi mở sự cố                                    |
-| `device_id`               | `VARCHAR(50)` | `NN, FK → devices(device_id) ON DELETE RESTRICT`                               | Thiết bị `CONTROLLER` phát hiện                                              |
-| `incident_type`           | `VARCHAR(10)` | `NN, CHECK (incident_type IN ('FIRE','GAS_LEAK'))`                             | Phân loại nguy cơ (chỉ cho phép nâng `GAS_LEAK` → `FIRE`)                    |
-| `severity`                | `VARCHAR(10)` | `NN, CHECK (severity IN ('WARNING','ALARM'))`                                  | Mức độ nghiêm trọng cao nhất đã đạt                                          |
-| `status`                  | `VARCHAR(10)` | `NN, DEFAULT 'OPEN', CHECK (status IN ('OPEN','CLOSED'))`                      | Trạng thái vòng đời sự cố                                                    |
-| `last_state`              | `VARCHAR(12)` | `NN`                                                                           | Trạng thái máy trạng thái mới nhất của sự cố                                 |
-| `alarm_count`             | `INT`         | `NN, DEFAULT 0, CHECK (alarm_count >= 0)`                                      | Giá trị `alarm_seq` cao nhất đã ghi nhận                                     |
-| `rev`                     | `INT`         | `NN, CHECK (rev >= 1)`                                                         | Phiên bản bản tin `event` mới nhất đã áp dụng                                |
-| `peak_flame`              | `SMALLINT`    | `NULL`                                                                         | Đỉnh giá trị lửa trong suốt sự cố                                            |
-| `peak_smoke`              | `SMALLINT`    | `NULL`                                                                         | Đỉnh giá trị khói trong suốt sự cố                                           |
-| `peak_gas`                | `SMALLINT`    | `NULL`                                                                         | Đỉnh giá trị gas trong suốt sự cố                                            |
-| `pump_activated`          | `BOOLEAN`     | `NN, DEFAULT FALSE`                                                            | Máy bơm tự động đã từng bật trong sự cố hay chưa                             |
-| `pump_runtime_sec`        | `INT`         | `NN, DEFAULT 0, CHECK (pump_runtime_sec >= 0)`                                 | Tổng số giây máy bơm tự động đã chạy                                         |
-| `started_at`              | `TIMESTAMPTZ` | `NN`                                                                           | Thời điểm bắt đầu sự cố                                                      |
-| `closed_at`               | `TIMESTAMPTZ` | `NULL, CHECK (closed_at IS NULL OR closed_at >= started_at)`                   | Thời điểm kết thúc sự cố                                                     |
-| `close_reason`            | `VARCHAR(20)` | `NULL, CHECK (close_reason IN ('RECOVERED','DEVICE_REBOOT','MANUAL'))`         | Nguyên nhân đóng sự cố                                                       |
-| `is_time_estimated`       | `BOOLEAN`     | `NN, DEFAULT FALSE`                                                            | `TRUE` nếu `started_at` lấy theo giờ máy chủ do ESP32 chưa có NTP            |
-| `image_sync_status`       | `VARCHAR(10)` | `NN, DEFAULT 'NONE', CHECK (image_sync_status IN ('NONE','PENDING','SYNCED'))` | `NONE`: không có ảnh chờ; `PENDING`: đang đợi ESP32-CAM; `SYNCED`: đã đủ ảnh |
-| `images_total`            | `INT`         | `NULL, CHECK (images_total >= 0)`                                              | Tổng số ảnh camera báo qua endpoint `/complete`                              |
-| `acknowledged_by_user_id` | `BIGINT`      | `NULL, FK → users(user_id) ON DELETE SET NULL`                                 | (P3) Người vận hành đánh dấu đã xem                                          |
-| `acknowledged_at`         | `TIMESTAMPTZ` | `NULL`                                                                         | (P3) Thời điểm đánh dấu đã xem                                               |
-| `created_at`              | `TIMESTAMPTZ` | `NN, DEFAULT NOW()`                                                            | Thời điểm tạo bản ghi trên DB                                                |
-| `updated_at`              | `TIMESTAMPTZ` | `NN, DEFAULT NOW()`                                                            | Thời điểm cập nhật bản ghi gần nhất                                          |
+| Column                    | Data Type     | Constraints                                                                    | Description                                                                          |
+| :------------------------ | :------------ | :----------------------------------------------------------------------------- | :----------------------------------------------------------------------------------- |
+| `event_id`                | `UUID`        | `PK`                                                                           | UUID v4 generated by `ESP32-DevKit` upon opening the incident                        |
+| `device_id`               | `VARCHAR(50)` | `NN, FK → devices(device_id) ON DELETE RESTRICT`                               | Detecting `CONTROLLER` device                                                        |
+| `incident_type`           | `VARCHAR(10)` | `NN, CHECK (incident_type IN ('FIRE','GAS_LEAK'))`                             | Hazard classification (monotonic: `GAS_LEAK` MAY upgrade to `FIRE`, never reverse)   |
+| `severity`                | `VARCHAR(10)` | `NN, CHECK (severity IN ('WARNING','ALARM'))`                                  | Highest severity reached during the incident                                         |
+| `status`                  | `VARCHAR(10)` | `NN, DEFAULT 'OPEN', CHECK (status IN ('OPEN','CLOSED'))`                      | Incident lifecycle status                                                            |
+| `last_state`              | `VARCHAR(12)` | `NN`                                                                           | Latest device FSM state reported for this incident                                   |
+| `alarm_count`             | `INT`         | `NN, DEFAULT 0, CHECK (alarm_count >= 0)`                                      | Highest `alarm_seq` processed so far                                                 |
+| `rev`                     | `INT`         | `NN, CHECK (rev >= 1)`                                                         | Latest `event` snapshot revision applied                                             |
+| `peak_flame`              | `SMALLINT`    | `NULL`                                                                         | Peak flame ADC value recorded across the incident                                    |
+| `peak_smoke`              | `SMALLINT`    | `NULL`                                                                         | Peak smoke ADC value recorded across the incident                                    |
+| `peak_gas`                | `SMALLINT`    | `NULL`                                                                         | Peak gas ADC value recorded across the incident                                      |
+| `pump_activated`          | `BOOLEAN`     | `NN, DEFAULT FALSE`                                                            | Whether automatic pumping ever activated during this incident                        |
+| `pump_runtime_sec`        | `INT`         | `NN, DEFAULT 0, CHECK (pump_runtime_sec >= 0)`                                 | Cumulative automatic pump runtime in seconds                                         |
+| `started_at`              | `TIMESTAMPTZ` | `NN`                                                                           | Incident start timestamp                                                             |
+| `closed_at`               | `TIMESTAMPTZ` | `NULL, CHECK (closed_at IS NULL OR closed_at >= started_at)`                   | Incident close timestamp                                                             |
+| `close_reason`            | `VARCHAR(20)` | `NULL, CHECK (close_reason IN ('RECOVERED','DEVICE_REBOOT','MANUAL'))`         | Reason the incident closed                                                           |
+| `is_time_estimated`       | `BOOLEAN`     | `NN, DEFAULT FALSE`                                                            | `TRUE` if `started_at` was estimated by Backend due to missing ESP32 NTP             |
+| `image_sync_status`       | `VARCHAR(10)` | `NN, DEFAULT 'NONE', CHECK (image_sync_status IN ('NONE','PENDING','SYNCED'))` | `NONE`: no photos expected; `PENDING`: awaiting `ESP32-CAM`; `SYNCED`: all uploaded  |
+| `images_total`            | `INT`         | `NULL, CHECK (images_total >= 0)`                                              | Total frame count reported by camera via `/complete`                                 |
+| `acknowledged_by_user_id` | `BIGINT`      | `NULL, FK → users(user_id) ON DELETE SET NULL`                                 | (`P3`) Operator who acknowledged the incident                                        |
+| `acknowledged_at`         | `TIMESTAMPTZ` | `NULL`                                                                         | (`P3`) Timestamp when incident was acknowledged                                      |
+| `created_at`              | `TIMESTAMPTZ` | `NN, DEFAULT NOW()`                                                            | Database row creation timestamp                                                      |
+| `updated_at`              | `TIMESTAMPTZ` | `NN, DEFAULT NOW()`                                                            | Most recent row update timestamp                                                     |
 
-- **Ràng buộc bảng & Chỉ mục:**
-  - `CHECK (NOT pump_activated OR incident_type = 'FIRE')` (khóa cứng quy tắc sự cố chỉ rò gas không bao giờ bật bơm tự động).
-  - Chỉ mục duy nhất một phần `CREATE UNIQUE INDEX uq_one_open_incident_per_device ON incidents (device_id) WHERE status = 'OPEN'`. Nếu Backend nhận một `event_id` mới đang mở từ thiết bị mà trong DB vẫn còn một sự cố cũ `OPEN` (do bản tin đóng trước khi reboot bị thất lạc hoặc đến trễ), Backend tự động chuyển sự cố cũ sang `CLOSED` (`close_reason = 'DEVICE_REBOOT'`, `closed_at = NOW()`) trong cùng giao dịch trước khi chèn sự cố mới.
-  - Index `(device_id, started_at DESC)` và `(status)`.
+- **Table Constraints & Indexes:**
+  - `CHECK (NOT pump_activated OR incident_type = 'FIRE')` (hard database invariant: gas-only incidents NEVER record automatic pump activation).
+  - Partial Unique Index: `CREATE UNIQUE INDEX uq_one_open_incident_per_device ON incidents (device_id) WHERE status = 'OPEN'`. If Backend receives a new open `event_id` for a device that still has an older `OPEN` incident in PostgreSQL (because the pre-reboot close packet was lost or delayed), Backend MUST automatically close the stale `OPEN` row (`status = 'CLOSED'`, `close_reason = 'DEVICE_REBOOT'`, `closed_at = NOW()`) inside the same SQL transaction before inserting the new incident.
+  - Indexes `(device_id, started_at DESC)` and `(status)`.
 
-#### 8) Bảng `incident_media` (Ảnh hiện trường – P2)
+#### 8) `incident_media` Table (Scene Photo Evidence – P2)
 
-| Cột                 | Kiểu dữ liệu                          | Ràng buộc                                        | Mô tả                                                                |
-| :------------------ | :------------------------------------ | :----------------------------------------------- | :------------------------------------------------------------------- |
-| `media_id`          | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                             | Mã định danh ảnh                                                     |
-| `event_id`          | `UUID`                                | `NN, FK → incidents(event_id) ON DELETE CASCADE` | Sự cố sở hữu ảnh                                                     |
-| `camera_device_id`  | `VARCHAR(50)`                         | `NN, FK → devices(device_id) ON DELETE RESTRICT` | Thiết bị `CAMERA` tải ảnh lên                                        |
-| `sequence_no`       | `INT`                                 | `NN, CHECK (sequence_no >= 0)`                   | Số thứ tự ảnh trong chuỗi (`0, 1, 2...`)                             |
-| `file_path`         | `VARCHAR(500)`                        | `NN`                                             | Đường dẫn tương đối do Backend tự sinh (vd `events/<uuid>/0001.jpg`) |
-| `size_bytes`        | `INT`                                 | `NN, CHECK (size_bytes > 0)`                     | Kích thước tệp JPEG                                                  |
-| `captured_at`       | `TIMESTAMPTZ`                         | `NN`                                             | Thời điểm chụp                                                       |
-| `is_time_estimated` | `BOOLEAN`                             | `NN, DEFAULT FALSE`                              | `TRUE` nếu camera chưa đồng bộ được NTP                              |
-| `uploaded_at`       | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                              | Thời điểm máy chủ lưu ảnh                                            |
+| Column              | Data Type                             | Constraints                                      | Description                                                                   |
+| :------------------ | :------------------------------------ | :----------------------------------------------- | :---------------------------------------------------------------------------- |
+| `media_id`          | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                             | Media record ID                                                               |
+| `event_id`          | `UUID`                                | `NN, FK → incidents(event_id) ON DELETE CASCADE` | Owning incident                                                               |
+| `camera_device_id`  | `VARCHAR(50)`                         | `NN, FK → devices(device_id) ON DELETE RESTRICT` | Uploading `CAMERA` device                                                     |
+| `sequence_no`       | `INT`                                 | `NN, CHECK (sequence_no >= 0)`                   | Zero-based frame index within the burst (`0, 1, 2...`)                        |
+| `file_path`         | `VARCHAR(500)`                        | `NN`                                             | Backend-generated relative path on disk (e.g., `events/<uuid>/0001.jpg`)      |
+| `size_bytes`        | `INT`                                 | `NN, CHECK (size_bytes > 0)`                     | JPEG file size in bytes                                                       |
+| `captured_at`       | `TIMESTAMPTZ`                         | `NN`                                             | Frame capture timestamp                                                       |
+| `is_time_estimated` | `BOOLEAN`                             | `NN, DEFAULT FALSE`                              | `TRUE` if camera had not yet synced NTP at capture time                       |
+| `uploaded_at`       | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                              | Server storage timestamp                                                      |
 
-- **Ràng buộc bảng:** `UNIQUE (event_id, sequence_no)`.
+- **Table Constraints:** `UNIQUE (event_id, sequence_no)`.
 
-#### 9) Bảng `notifications` (Hộp thư gửi thông báo FCM)
+#### 9) `notifications` Table (FCM Transactional Outbox)
 
-| Cột               | Kiểu dữ liệu                          | Ràng buộc                                                              | Mô tả                                                         |
-| :---------------- | :------------------------------------ | :--------------------------------------------------------------------- | :------------------------------------------------------------ |
-| `notification_id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                                                   | Mã bản ghi thông báo                                          |
-| `user_id`         | `BIGINT`                              | `NN, FK → users(user_id) ON DELETE CASCADE`                            | Người nhận (đẩy tới các `fcm_tokens` hoạt động của người này) |
-| `kind`            | `VARCHAR(30)`                         | `NN`                                                                   | Phân loại thông báo (xem bảng 9.2)                            |
-| `dedupe_key`      | `VARCHAR(120)`                        | `NN`                                                                   | Khóa chống gửi lặp                                            |
-| `event_id`        | `UUID`                                | `NULL, FK → incidents(event_id) ON DELETE CASCADE`                     | Gắn với sự cố (`NULL` nếu là cảnh báo thiết bị thuần túy)     |
-| `device_id`       | `VARCHAR(50)`                         | `NULL, FK → devices(device_id) ON DELETE CASCADE`                      | Thiết bị liên quan                                            |
-| `media_id`        | `BIGINT`                              | `NULL, FK → incident_media(media_id) ON DELETE SET NULL`               | Tham chiếu ảnh đại diện khi `kind = 'INCIDENT_PHOTO'`         |
-| `status`          | `VARCHAR(10)`                         | `NN, DEFAULT 'PENDING', CHECK (status IN ('PENDING','SENT','FAILED'))` | Trạng thái đẩy thông báo qua FCM                              |
-| `attempts`        | `INT`                                 | `NN, DEFAULT 0`                                                        | Số lần đã thử đẩy lỗi                                         |
-| `next_attempt_at` | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                                                    | Thời điểm đến hạn gửi lần tiếp theo                           |
-| `last_error`      | `VARCHAR(255)`                        | `NULL`                                                                 | Mô tả mã lỗi FCM gần nhất                                     |
-| `created_at`      | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                                                    | Thời điểm xếp hàng                                            |
-| `sent_at`         | `TIMESTAMPTZ`                         | `NULL`                                                                 | Thời điểm đẩy thành công tới ít nhất 1 thiết bị               |
+| Column            | Data Type                             | Constraints                                                            | Description                                                            |
+| :---------------- | :------------------------------------ | :--------------------------------------------------------------------- | :--------------------------------------------------------------------- |
+| `notification_id` | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                                                   | Outbox notification ID                                                 |
+| `user_id`         | `BIGINT`                              | `NN, FK → users(user_id) ON DELETE CASCADE`                            | Recipient user (fanned out to active `fcm_tokens` of this user)        |
+| `kind`            | `VARCHAR(30)`                         | `NN`                                                                   | Notification category (see Table 9.2 in `01_CONTRACTS_MQTT_AND_FCM.md`)|
+| `dedupe_key`      | `VARCHAR(120)`                        | `NN`                                                                   | Idempotency deduplication key                                          |
+| `event_id`        | `UUID`                                | `NULL, FK → incidents(event_id) ON DELETE CASCADE`                     | Associated incident (`NULL` for standalone device connectivity alerts) |
+| `device_id`       | `VARCHAR(50)`                         | `NULL, FK → devices(device_id) ON DELETE CASCADE`                      | Associated device                                                      |
+| `media_id`        | `BIGINT`                              | `NULL, FK → incident_media(media_id) ON DELETE SET NULL`               | Representative photo reference when `kind = 'INCIDENT_PHOTO'`          |
+| `status`          | `VARCHAR(10)`                         | `NN, DEFAULT 'PENDING', CHECK (status IN ('PENDING','SENT','FAILED'))` | Outbox FCM dispatch status                                             |
+| `attempts`        | `INT`                                 | `NN, DEFAULT 0`                                                        | Failed dispatch attempt counter                                        |
+| `next_attempt_at` | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                                                    | Next scheduled dispatch attempt timestamp                              |
+| `last_error`      | `VARCHAR(255)`                        | `NULL`                                                                 | Most recent FCM error code/message                                     |
+| `created_at`      | `TIMESTAMPTZ`                         | `NN, DEFAULT NOW()`                                                    | Outbox enqueue timestamp                                               |
+| `sent_at`         | `TIMESTAMPTZ`                         | `NULL`                                                                 | Timestamp when delivered to at least 1 active user device              |
 
-- **Ràng buộc bảng & Chỉ mục:** `UNIQUE (user_id, dedupe_key)`; Index `(status, next_attempt_at)`.
+- **Table Constraints & Indexes:** `UNIQUE (user_id, dedupe_key)`; Index `(status, next_attempt_at)`.

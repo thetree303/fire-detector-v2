@@ -1,6 +1,7 @@
 # SYSTEM DESIGN: Smart Fire Detector & Extinguisher System
 
-_(File thiết kế hệ thống nguyên bản, không đọc file này)_
+_(File thiết kế hệ thống nguyên bản, không đọc và sửa file này)_
+_(Original System Design document, DO NOT READ AND MODIFY THIS)_
 
 ---
 
