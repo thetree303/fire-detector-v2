@@ -1,0 +1,19 @@
+{
+  "folders": [
+    {
+      "name": "fire-detector-v2",
+      "path": ".",
+    },
+    {
+      "name": "esp32-cam",
+      "path": "esp32-firmware/esp32-cam",
+    },
+    {
+      "name": "esp32-devkit",
+      "path": "esp32-firmware/esp32-devkit",
+    },
+  ],
+  "settings": {
+    "stm32cube-ide-clangd.path": "cube",
+  },
+}

@@ -1,0 +1,14 @@
+user backend
+topic read  fire/+/telemetry
+topic read  fire/+/event
+topic read  fire/+/status
+topic read  fire/+/cmd/ack
+topic write fire/+/cmd
+topic write fire/+/config
+
+pattern write fire/%u/telemetry
+pattern write fire/%u/event
+pattern write fire/%u/status
+pattern write fire/%u/cmd/ack
+pattern read  fire/%u/cmd
+pattern read  fire/%u/config

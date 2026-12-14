@@ -43,6 +43,10 @@ lerna-debug.log*
 .env.production.local
 .env.local
 
+# Secrets & generated Mosquitto passwords
+secrets/
+infra/mosquitto/config/password_file
+
 # temp directory
 .temp
 .tmp
