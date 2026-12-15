@@ -10,7 +10,7 @@ _(Streamlined 4 Core Phases + Optional Phase 5 for IoT Course Project)_
 | :---------: | :------------------------------------------------------------------------------------------- | :------: | :-----------------: |
 | **Phase 1** | Single-file Local Safety Firmware on `ESP32-DevKit` (no WiFi/MQTT required)                  |  **P0**  | `[x]` Completed     |
 | **Phase 2** | Mosquitto, PostgreSQL (6 core tables), NestJS MQTT Ingest & ESP32 WiFi/MQTT connection       |  **P0**  | `[~]` Backend & DB done |
-| **Phase 3** | Direct FCM Web Push, HTTPS Tunnel & Core Monitoring React PWA (Complete MVP)                 |  **P0**  | `[ ]` Not started   |
+| **Phase 3** | Direct FCM Web Push, HTTPS Tunnel & Core Monitoring React PWA (Complete MVP)                 |  **P0**  | `[x]` Completed     |
 | **Phase 4** | Remote Pump/Silence Control (`cmd/ack`), Remote Threshold Config & Admin Screens             |  **P1**  | `[ ]` Not started   |
 | **Phase 5** | _(Optional)_ `ESP32-CAM` UART `START`/`STOP` & LAN HTTP Incident Photo Upload                |  **P2**  | `[ ]` Not started   |
 
@@ -52,9 +52,20 @@ _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/04_DATABASE_SCHEMA.md`, `docs
 
 _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`_
 
-- [ ] **Auth & FCM Token APIs:** Implement `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/fcm-tokens`, `DELETE /api/fcm-tokens`.
-- [ ] **Monitoring APIs & Direct FCM Sender:** Implement `GET /api/status`, `GET /api/devices/{id}/readings`, `GET /api/incidents`, `GET /api/incidents/{id}`, and direct `firebase-admin` multicast Web Push on incident state transitions.
-- [ ] **React PWA & Service Worker:** Build Login, Live Dashboard (3s polling), Sensor Charts, Incident List & Detail `/incidents/{id}`, and `firebase-messaging-sw.js` notification deep-linking; expose over `Tailscale Funnel` or `Cloudflare Tunnel`.
+- [x] **Auth & FCM Token APIs:** Implement `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/fcm-tokens`, `DELETE /api/fcm-tokens`, global `JwtAuthGuard` & `RolesGuard`.
+- [x] **Monitoring APIs & Direct FCM Sender:** Implement `GET /api/status`, `GET /api/devices/{id}/readings`, `GET /api/incidents`, `GET /api/incidents/{id}`, CORS, and direct `firebase-admin` multicast Web Push on incident state transitions (safe dry-run mode when JSON not yet configured).
+- [x] **React PWA & Service Worker:** Build Login, Live Dashboard (3s polling, No-Optimistic-UI hardware badges), Sensor Charts, Incident List & Detail `/incidents/{id}`, and `firebase-messaging-sw.js` notification deep-linking (ready to expose via `Tailscale Funnel` or `Cloudflare Tunnel`).
+
+> **Phase 3 Frontend Implementation Files (`frontend-app/`):**
+> - Config & PWA: `frontend-app/package.json`, `frontend-app/vite.config.ts`, `frontend-app/index.html`, `frontend-app/.env.example`, `frontend-app/public/firebase-messaging-sw.js`, `frontend-app/src/index.css`
+> - API, Context & Utils: `frontend-app/src/api/{axiosClient.ts,fireApi.ts}`, `frontend-app/src/context/{AuthContext.tsx,StatusContext.tsx}`, `frontend-app/src/utils/firebase.ts`
+> - Components & Pages: `frontend-app/src/components/{AppShell.tsx,Sidebar.tsx,PageContainer.tsx,StatusBadge.tsx,SensorChart.tsx}`, `frontend-app/src/pages/{LoginPage.tsx,DashboardPage.tsx,ChartsPage.tsx,IncidentsPage.tsx,IncidentDetailPage.tsx}`, `frontend-app/src/App.tsx`, `frontend-app/src/main.tsx`
+
+> **Phase 3 Backend Implementation Files:**
+> - Auth: `backend-app/src/auth/{auth.module.ts,auth.controller.ts,auth.service.ts,auth.service.spec.ts,decorators/*.ts,guards/*.ts,interfaces/jwt-payload.interface.ts}`
+> - Notifications (FCM): `backend-app/src/notifications/{notifications.module.ts,notifications.service.ts}`
+> - Monitoring APIs: `backend-app/src/devices/{status.controller.ts,devices.service.ts,devices.service.spec.ts,devices.module.ts}`, `backend-app/src/sensor-readings/{sensor-readings.controller.ts,sensor-readings.service.ts,sensor-readings.module.ts}`, `backend-app/src/incidents/{incidents.controller.ts,incidents.service.ts,incidents.module.ts}`
+> - Wiring & Config: `backend-app/src/mqtt/{mqtt-ingest.service.ts,mqtt-ingest.service.spec.ts,mqtt.module.ts}`, `backend-app/src/health/health.controller.ts`, `backend-app/src/app.module.ts`, `backend-app/src/main.ts`, `backend-app/.env.example`
 
 ---
 

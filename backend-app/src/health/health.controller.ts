@@ -2,6 +2,7 @@ import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import type { Response } from 'express';
 import { DataSource } from 'typeorm';
+import { Public } from '../auth/decorators/public.decorator.js';
 import { MqttService } from '../mqtt/mqtt.service.js';
 
 @Controller('api/health')
@@ -11,6 +12,7 @@ export class HealthController {
     private readonly mqttService: MqttService,
   ) {}
 
+  @Public()
   @Get()
   async check(@Res() res: Response): Promise<void> {
     let dbOk = false;

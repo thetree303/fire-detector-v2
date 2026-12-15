@@ -6,13 +6,16 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
 };
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { Device } from '../devices/device.entity.js';
 import { SensorReading } from './sensor-reading.entity.js';
+import { SensorReadingsController } from './sensor-readings.controller.js';
 import { SensorReadingsService } from './sensor-readings.service.js';
 let SensorReadingsModule = class SensorReadingsModule {
 };
 SensorReadingsModule = __decorate([
     Module({
-        imports: [TypeOrmModule.forFeature([SensorReading])],
+        imports: [TypeOrmModule.forFeature([SensorReading, Device])],
+        controllers: [SensorReadingsController],
         providers: [SensorReadingsService],
         exports: [TypeOrmModule, SensorReadingsService],
     })

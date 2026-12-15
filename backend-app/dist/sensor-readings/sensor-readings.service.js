@@ -11,16 +11,22 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
 var SensorReadingsService_1;
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectDataSource } from '@nestjs/typeorm';
-import { DataSource } from 'typeorm';
+import { BadRequestException, Injectable, Logger, NotFoundException, } from '@nestjs/common';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository } from 'typeorm';
+import { Device } from '../devices/device.entity.js';
+import { SensorReading } from './sensor-reading.entity.js';
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 let SensorReadingsService = SensorReadingsService_1 = class SensorReadingsService {
     dataSource;
+    readingsRepo;
+    devicesRepo;
     logger = new Logger(SensorReadingsService_1.name);
     timer = null;
-    constructor(dataSource) {
+    constructor(dataSource, readingsRepo, devicesRepo) {
         this.dataSource = dataSource;
+        this.readingsRepo = readingsRepo;
+        this.devicesRepo = devicesRepo;
     }
     onModuleInit() {
         if (process.env.DISABLE_TIMERS === 'true')
@@ -39,6 +45,62 @@ let SensorReadingsService = SensorReadingsService_1 = class SensorReadingsServic
             this.timer = null;
         }
     }
+    async getDeviceReadings(deviceId, query) {
+        const exists = await this.devicesRepo.existsBy({ deviceId });
+        if (!exists) {
+            throw new NotFoundException({
+                error: { code: 'DEVICE_NOT_FOUND', message: `Device "${deviceId}" not found` },
+            });
+        }
+        let limit = 120;
+        if (query.limit !== undefined) {
+            const parsed = Number(query.limit);
+            if (!Number.isInteger(parsed) || parsed < 1) {
+                throw new BadRequestException({
+                    error: { code: 'INVALID_QUERY', message: 'limit must be a positive integer' },
+                });
+            }
+            limit = Math.min(parsed, 500);
+        }
+        const qb = this.readingsRepo
+            .createQueryBuilder('r')
+            .where('r.device_id = :deviceId', { deviceId });
+        if (query.from) {
+            const fromDate = new Date(query.from);
+            if (Number.isNaN(fromDate.getTime())) {
+                throw new BadRequestException({
+                    error: { code: 'INVALID_QUERY', message: 'Invalid "from" ISO timestamp' },
+                });
+            }
+            qb.andWhere('r.recorded_at >= :fromDate', { fromDate });
+        }
+        if (query.to) {
+            const toDate = new Date(query.to);
+            if (Number.isNaN(toDate.getTime())) {
+                throw new BadRequestException({
+                    error: { code: 'INVALID_QUERY', message: 'Invalid "to" ISO timestamp' },
+                });
+            }
+            qb.andWhere('r.recorded_at <= :toDate', { toDate });
+        }
+        const rows = await qb.orderBy('r.recorded_at', 'DESC').take(limit).getMany();
+        rows.reverse();
+        return {
+            device_id: deviceId,
+            points: rows.map((r) => ({
+                reading_id: Number(r.readingId),
+                recorded_at: r.recordedAt.toISOString(),
+                flame: r.flame,
+                smoke: r.smoke,
+                gas: r.gas,
+                system_state: r.systemState,
+                pump_on: r.pumpOn,
+                alarm_on: r.alarmOn,
+                mq_warmup: r.mqWarmup,
+                pump_limit: r.pumpLimit,
+            })),
+        };
+    }
     async cleanupOldReadings() {
         const result = (await this.dataSource.query(`DELETE FROM sensor_readings WHERE recorded_at < NOW() - INTERVAL '30 days' RETURNING reading_id`));
         const deleted = Array.isArray(result) ? result.length : 0;
@@ -51,7 +113,11 @@ let SensorReadingsService = SensorReadingsService_1 = class SensorReadingsServic
 SensorReadingsService = SensorReadingsService_1 = __decorate([
     Injectable(),
     __param(0, InjectDataSource()),
-    __metadata("design:paramtypes", [DataSource])
+    __param(1, InjectRepository(SensorReading)),
+    __param(2, InjectRepository(Device)),
+    __metadata("design:paramtypes", [DataSource,
+        Repository,
+        Repository])
 ], SensorReadingsService);
 export { SensorReadingsService };
 //# sourceMappingURL=sensor-readings.service.js.map

@@ -13,6 +13,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
+import { Public } from '../auth/decorators/public.decorator.js';
 import { MqttService } from '../mqtt/mqtt.service.js';
 let HealthController = class HealthController {
     dataSource;
@@ -39,6 +40,7 @@ let HealthController = class HealthController {
     }
 };
 __decorate([
+    Public(),
     Get(),
     __param(0, Res()),
     __metadata("design:type", Function),

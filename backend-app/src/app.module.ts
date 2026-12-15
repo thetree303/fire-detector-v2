@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { InitialSchema1765000000000 } from './database/migrations/1765000000000-InitialSchema.js';
 import { DeviceCommand } from './devices/device-command.entity.js';
@@ -10,6 +11,7 @@ import { HealthModule } from './health/health.module.js';
 import { Incident } from './incidents/incident.entity.js';
 import { IncidentsModule } from './incidents/incidents.module.js';
 import { MqttModule } from './mqtt/mqtt.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 import { SensorReading } from './sensor-readings/sensor-reading.entity.js';
 import { SensorReadingsModule } from './sensor-readings/sensor-readings.module.js';
 import { FcmToken } from './users/fcm-token.entity.js';
@@ -31,10 +33,12 @@ import { UsersModule } from './users/users.module.js';
       }),
     }),
     DatabaseModule,
+    AuthModule,
     UsersModule,
     DevicesModule,
     SensorReadingsModule,
     IncidentsModule,
+    NotificationsModule,
     MqttModule,
     HealthModule,
   ],

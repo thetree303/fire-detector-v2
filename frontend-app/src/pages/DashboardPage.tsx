@@ -1,0 +1,346 @@
+import {
+  AlertTriangle,
+  ArrowRight,
+  Clock,
+  Droplets,
+  Flame,
+  Gauge,
+  RefreshCw,
+  Volume2,
+  Wind,
+} from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { fireApi, type ReadingPoint } from "../api/fireApi";
+import PageContainer from "../components/PageContainer";
+import SensorChart from "../components/SensorChart";
+import { DeviceOnlineBadge, SystemStateBadge } from "../components/StatusBadge";
+import { useStatus } from "../context/StatusContext";
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return "Chưa có dữ liệu";
+  return new Date(iso).toLocaleString("vi-VN");
+}
+
+function SensorMetricCell({
+  label,
+  unit,
+  value,
+  warnThreshold,
+  dangerThreshold,
+  icon,
+}: {
+  label: string;
+  unit: string;
+  value: number | null;
+  warnThreshold: number;
+  dangerThreshold: number;
+  icon: React.ReactNode;
+}) {
+  const pct =
+    value !== null ? Math.min(100, Math.round((value / 4095) * 100)) : 0;
+  const barColor =
+    value === null
+      ? "bg-secondary"
+      : value >= dangerThreshold
+        ? "bg-highlight"
+        : value >= warnThreshold
+          ? "bg-warning"
+          : "bg-black";
+
+  return (
+    <div className="p-5 grid-border bg-white flex flex-col justify-between min-h-[140px]">
+      <div className="flex items-center justify-between text-xs uppercase tracking-wide text-secondary">
+        <span>{label}</span>
+        {icon}
+      </div>
+      <div className="my-3 flex items-baseline gap-2">
+        <span
+          className={`text-4xl font-medium tracking-tighter ${
+            value !== null && value >= dangerThreshold
+              ? "text-highlight"
+              : "text-black"
+          }`}
+        >
+          {value !== null ? value.toLocaleString("vi-VN") : "—"}
+        </span>
+        <span className="text-xs uppercase text-secondary">/ 4095 {unit}</span>
+      </div>
+      <div className="w-full h-1.5 bg-secondary-soft overflow-hidden">
+        <div
+          className={`h-full transition-all duration-300 ${barColor}`}
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+export default function DashboardPage() {
+  const { status, selectedDevice, isLoading, error, refreshStatus } =
+    useStatus();
+  const [recentPoints, setRecentPoints] = useState<ReadingPoint[]>([]);
+  const selectedDeviceId = selectedDevice?.device_id ?? null;
+
+  useEffect(() => {
+    if (!selectedDeviceId) return;
+
+    let cancelled = false;
+    const loadReadings = async () => {
+      try {
+        const res = await fireApi.getDeviceReadings(selectedDeviceId, {
+          limit: 60,
+        });
+        if (!cancelled) setRecentPoints(res.points);
+      } catch {
+        // Keep previous chart data on transient poll error
+      }
+    };
+
+    void loadReadings();
+    const timer = window.setInterval(() => void loadReadings(), 6000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [selectedDeviceId]);
+
+  const displayedPoints = selectedDeviceId ? recentPoints : [];
+
+  const openIncidents = status?.open_incidents ?? [];
+  const reading = selectedDevice?.latest_reading ?? null;
+  const isStaleOrOffline =
+    !selectedDevice ||
+    selectedDevice.status === "OFFLINE" ||
+    !reading ||
+    reading.stale;
+
+  return (
+    <PageContainer
+      title="GIÁM SÁT TRỰC TIẾP"
+      subtitle={
+        selectedDevice
+          ? `${selectedDevice.device_name} (${selectedDevice.device_id} · ${selectedDevice.zone_code}) — Tự động cập nhật mỗi 3 giây`
+          : "Tự động cập nhật trạng thái thiết bị mỗi 3 giây"
+      }
+      actions={
+        <button
+          type="button"
+          onClick={() => void refreshStatus()}
+          className="inline-flex items-center gap-2 px-3 py-2 border border-black text-xs uppercase tracking-wide hover:bg-black hover:text-white transition-colors cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          Làm mới
+        </button>
+      }
+    >
+      {/* Urgent Open Incidents Banner */}
+      {openIncidents.length > 0 && (
+        <div className="mb-6 space-y-2">
+          {openIncidents.map((inc) => {
+            const isFire = inc.incident_type === "FIRE";
+            return (
+              <Link
+                key={inc.incident_id}
+                to={`/incidents/${inc.incident_id}`}
+                className={`block p-4 border-2 transition-opacity hover:opacity-95 ${
+                  isFire
+                    ? "border-highlight bg-highlight text-white"
+                    : "border-black bg-warning text-black"
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <AlertTriangle className="w-5 h-5 shrink-0" />
+                    <div>
+                      <div className="text-sm font-semibold uppercase tracking-wide">
+                        {isFire
+                          ? "CẢNH BÁO CHÁY ĐANG DIỄN RA"
+                          : "CẢNH BÁO RÒ RỈ GAS"}{" "}
+                        — SỰ CỐ #{inc.incident_id} ({inc.device_id})
+                      </div>
+                      <div className="text-xs opacity-90 mt-0.5">
+                        Đỉnh Lửa: {inc.peak_flame} · Khói: {inc.peak_smoke} ·
+                        Gas: {inc.peak_gas} · Bơm đã kích hoạt:{" "}
+                        {inc.pump_activated ? "CÓ" : "KHÔNG"}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs uppercase font-semibold shrink-0">
+                    Xem chi tiết <ArrowRight className="w-4 h-4" />
+                  </span>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+
+      {error && (
+        <div className="mb-6 border border-highlight bg-highlight/10 p-4 text-xs text-highlight">
+          Lỗi kết nối máy chủ: {error}
+        </div>
+      )}
+
+      {isLoading && !selectedDevice ? (
+        <div className="border border-secondary-soft p-12 text-center text-sm uppercase text-secondary">
+          Đang tải dữ liệu thiết bị...
+        </div>
+      ) : !selectedDevice ? (
+        <div className="border border-secondary-soft p-12 text-center text-sm uppercase text-secondary">
+          Chưa có thiết bị nào được đăng ký trong hệ thống.
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {/* Device Status Strip */}
+          <div className="border border-secondary-soft p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <DeviceOnlineBadge status={selectedDevice.status} />
+              {reading && <SystemStateBadge state={reading.system_state} />}
+              {reading?.stale && (
+                <span className="px-2 py-0.5 text-xs uppercase border border-warning bg-warning/25 text-black">
+                  DỮ LIỆU CŨ (&gt; 15S)
+                </span>
+              )}
+              {reading?.mq_warmup && (
+                <span className="px-2 py-0.5 text-xs uppercase border border-warning bg-warning/20 text-black">
+                  ĐANG LÀM NÓNG CẢM BIẾN KHÍ (60S)
+                </span>
+              )}
+              {reading?.pump_limit && (
+                <span className="px-2 py-0.5 text-xs uppercase border border-highlight bg-highlight/10 text-highlight font-medium">
+                  ĐÃ NGẮT BẢO VỆ BƠM (60S)
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 text-xs text-secondary">
+              <Clock className="w-3.5 h-3.5" />
+              Cập nhật cuối:{" "}
+              {formatDateTime(
+                reading?.recorded_at ?? selectedDevice.last_seen_at,
+              )}
+            </div>
+          </div>
+
+          {/* 3-Column Sensor Grid (Brutalist Grid Border) */}
+          <div className="border-t border-l border-secondary-soft grid grid-cols-1 md:grid-cols-3">
+            <SensorMetricCell
+              label="Cảm biến lửa (IR Flame)"
+              unit="ADC"
+              value={reading ? reading.flame : null}
+              warnThreshold={1800}
+              dangerThreshold={2500}
+              icon={<Flame className="w-4 h-4 text-highlight" />}
+            />
+            <SensorMetricCell
+              label="Cảm biến khói (MQ-2)"
+              unit="ADC"
+              value={reading ? reading.smoke : null}
+              warnThreshold={1500}
+              dangerThreshold={2000}
+              icon={<Wind className="w-4 h-4 text-black" />}
+            />
+            <SensorMetricCell
+              label="Cảm biến gas (MQ-6)"
+              unit="ADC"
+              value={reading ? reading.gas : null}
+              warnThreshold={1600}
+              dangerThreshold={2200}
+              icon={<Gauge className="w-4 h-4 text-warning" />}
+            />
+          </div>
+
+          {/* 2-Column Hardware Actuators (Strict No-Optimistic-UI) */}
+          <div className="border-t border-l border-secondary-soft grid grid-cols-1 md:grid-cols-2">
+            <div className="p-5 grid-border bg-white flex items-center justify-between gap-4">
+              <div>
+                <div className="text-xs uppercase tracking-wide text-secondary">
+                  Trạng thái phần cứng · Máy bơm nước
+                </div>
+                <div className="mt-2 flex items-center gap-2.5">
+                  {isStaleOrOffline ? (
+                    <span className="text-xl font-medium uppercase text-secondary">
+                      KHÔNG XÁC ĐỊNH (
+                      {selectedDevice.status === "OFFLINE"
+                        ? "OFFLINE"
+                        : "STALE"}
+                      )
+                    </span>
+                  ) : reading.pump_on ? (
+                    <span className="text-2xl font-semibold uppercase text-highlight">
+                      ĐANG BƠM (ON)
+                    </span>
+                  ) : (
+                    <span className="text-2xl font-medium uppercase text-black">
+                      ĐANG TẮT (OFF)
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-secondary mt-1">
+                  Phản ánh trực tiếp tín hiệu relay từ ESP32 (không Optimistic
+                  UI)
+                </div>
+              </div>
+              <Droplets
+                className={`w-8 h-8 shrink-0 ${
+                  !isStaleOrOffline && reading.pump_on
+                    ? "text-highlight"
+                    : "text-secondary-soft"
+                }`}
+              />
+            </div>
+
+            <div className="p-5 grid-border bg-white flex items-center justify-between gap-4">
+              <div>
+                <div className="text-xs uppercase tracking-wide text-secondary">
+                  Trạng thái phần cứng · Còi báo động
+                </div>
+                <div className="mt-2">
+                  {isStaleOrOffline ? (
+                    <span className="text-xl font-medium uppercase text-secondary">
+                      KHÔNG XÁC ĐỊNH
+                    </span>
+                  ) : reading.alarm_on ? (
+                    <span className="text-2xl font-semibold uppercase text-highlight">
+                      ĐANG KÊU (ON)
+                    </span>
+                  ) : (
+                    <span className="text-2xl font-medium uppercase text-black">
+                      ĐANG TẮT (OFF)
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-secondary mt-1">
+                  Điều khiển từ xa (Bật/Tắt bơm, Tắt còi) sẽ mở ở Phase 4
+                </div>
+              </div>
+              <Volume2
+                className={`w-8 h-8 shrink-0 ${
+                  !isStaleOrOffline && reading.alarm_on
+                    ? "text-highlight"
+                    : "text-secondary-soft"
+                }`}
+              />
+            </div>
+          </div>
+
+          {/* Live Sensor Chart Preview */}
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-medium uppercase tracking-wide text-black">
+                Biểu đồ cảm biến gần nhất (60 mẫu)
+              </h2>
+              <Link
+                to="/charts"
+                className="text-xs uppercase tracking-wide text-secondary hover:text-black inline-flex items-center gap-1"
+              >
+                Xem toàn màn hình <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+            <SensorChart points={displayedPoints} height={260} />
+          </div>
+        </div>
+      )}
+    </PageContainer>
+  );
+}

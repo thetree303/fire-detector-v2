@@ -1,3 +1,6 @@
 packages:
   - "backend-app"
   - "frontend-app"
+allowBuilds:
+  '@firebase/util': set this to true or false
+  protobufjs: set this to true or false

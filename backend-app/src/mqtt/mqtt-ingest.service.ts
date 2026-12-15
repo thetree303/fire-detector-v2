@@ -10,6 +10,11 @@ import {
   IncidentType,
 } from '../incidents/enums/incident.enum.js';
 import { Incident } from '../incidents/incident.entity.js';
+import {
+  type IncidentPushPayload,
+  type NotificationKind,
+  NotificationsService,
+} from '../notifications/notifications.service.js';
 import { SystemState } from '../sensor-readings/enums/system-state.enum.js';
 import { SensorReading } from '../sensor-readings/sensor-reading.entity.js';
 import {
@@ -22,6 +27,11 @@ import {
   parseTelemetryPayload,
 } from './interfaces/mqtt-payloads.interface.js';
 
+interface EventPushDispatch {
+  kind: NotificationKind;
+  info: IncidentPushPayload;
+}
+
 @Injectable()
 export class MqttIngestService {
   private readonly logger = new Logger(MqttIngestService.name);
@@ -30,6 +40,7 @@ export class MqttIngestService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @InjectRepository(Device) private readonly devicesRepo: Repository<Device>,
     @InjectRepository(SensorReading) private readonly readingsRepo: Repository<SensorReading>,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   async handleMessage(topic: string, rawPayload: string, retain = false): Promise<void> {
@@ -102,12 +113,14 @@ export class MqttIngestService {
   async ingestEvent(deviceId: string, payload: EventPayload): Promise<void> {
     const now = new Date();
 
-    await this.dataSource.transaction(async (manager) => {
+    const dispatch = await this.dataSource.transaction<EventPushDispatch | null>(async (manager) => {
       const devices = manager.getRepository(Device);
       const configs = manager.getRepository(DeviceConfig);
       const incidents = manager.getRepository(Incident);
 
       await devices.update({ deviceId }, { status: DeviceStatus.ONLINE, lastSeenAt: now });
+      const device = await devices.findOneBy({ deviceId });
+      const deviceName = device?.deviceName ?? deviceId;
 
       const openIncident = await incidents.findOneBy({
         deviceId,
@@ -115,20 +128,33 @@ export class MqttIngestService {
       });
 
       if (payload.system_state === SystemState.NORMAL) {
-        if (!openIncident) return;
+        if (!openIncident) return null;
+        const peakFlame = Math.max(openIncident.peakFlame, payload.flame);
+        const peakSmoke = Math.max(openIncident.peakSmoke, payload.smoke);
+        const peakGas = Math.max(openIncident.peakGas, payload.gas);
         await incidents.update(
           { incidentId: openIncident.incidentId },
           {
             status: IncidentStatus.CLOSED,
             closedAt: now,
-            peakFlame: Math.max(openIncident.peakFlame, payload.flame),
-            peakSmoke: Math.max(openIncident.peakSmoke, payload.smoke),
-            peakGas: Math.max(openIncident.peakGas, payload.gas),
+            peakFlame,
+            peakSmoke,
+            peakGas,
             pumpActivated: openIncident.pumpActivated || payload.pump_on,
           },
         );
         this.logger.log(`Closed incident #${openIncident.incidentId} for "${deviceId}" (NORMAL)`);
-        return;
+        return {
+          kind: 'INCIDENT_CLOSED',
+          info: {
+            incidentId: openIncident.incidentId,
+            deviceId,
+            deviceName,
+            peakFlame,
+            peakSmoke,
+            peakGas,
+          },
+        };
       }
 
       const incomingSeverity =
@@ -159,11 +185,21 @@ export class MqttIngestService {
             startedAt: now,
             closedAt: null,
           });
-          const id = inserted.identifiers[0]?.incidentId;
+          const incidentId = String(inserted.identifiers[0]?.incidentId ?? '');
           this.logger.log(
-            `Opened incident #${String(id ?? '?')} for "${deviceId}" (${incomingType}/${incomingSeverity})`,
+            `Opened incident #${incidentId} for "${deviceId}" (${incomingType}/${incomingSeverity})`,
           );
-          return;
+          return {
+            kind: this.stateToNotificationKind(payload.system_state),
+            info: {
+              incidentId,
+              deviceId,
+              deviceName,
+              peakFlame: payload.flame,
+              peakSmoke: payload.smoke,
+              peakGas: payload.gas,
+            },
+          };
         } catch (err) {
           if (
             err instanceof QueryFailedError &&
@@ -174,28 +210,35 @@ export class MqttIngestService {
               status: IncidentStatus.OPEN,
             });
             if (concurrent) {
-              await this.escalateOpenIncident(
+              return this.escalateOpenIncident(
                 incidents,
                 concurrent,
                 incomingType,
                 incomingSeverity,
                 payload,
+                deviceName,
               );
             }
-            return;
+            return null;
           }
           throw err;
         }
       }
 
-      await this.escalateOpenIncident(
+      return this.escalateOpenIncident(
         incidents,
         openIncident,
         incomingType,
         incomingSeverity,
         payload,
+        deviceName,
       );
     });
+
+    // Dispatch FCM outside the DB transaction so external HTTP never holds DB locks
+    if (dispatch) {
+      void this.notificationsService.sendIncidentAlert(dispatch.kind, dispatch.info);
+    }
   }
 
   async ingestStatus(deviceId: string, payload: StatusPayload, retain: boolean): Promise<void> {
@@ -214,13 +257,20 @@ export class MqttIngestService {
     }
   }
 
+  private stateToNotificationKind(state: SystemState): NotificationKind {
+    if (state === SystemState.ALARM_FIRE) return 'INCIDENT_ALARM_FIRE';
+    if (state === SystemState.ALARM_GAS) return 'INCIDENT_ALARM_GAS';
+    return 'INCIDENT_WARNING';
+  }
+
   private async escalateOpenIncident(
     incidents: Repository<Incident>,
     existing: Incident,
     incomingType: IncidentType,
     incomingSeverity: IncidentSeverity,
     payload: EventPayload,
-  ): Promise<void> {
+    deviceName: string,
+  ): Promise<EventPushDispatch | null> {
     const nextType =
       existing.incidentType === IncidentType.FIRE || incomingType === IncidentType.FIRE
         ? IncidentType.FIRE
@@ -229,17 +279,41 @@ export class MqttIngestService {
       existing.severity === IncidentSeverity.ALARM || incomingSeverity === IncidentSeverity.ALARM
         ? IncidentSeverity.ALARM
         : IncidentSeverity.WARNING;
+    const peakFlame = Math.max(existing.peakFlame, payload.flame);
+    const peakSmoke = Math.max(existing.peakSmoke, payload.smoke);
+    const peakGas = Math.max(existing.peakGas, payload.gas);
 
     await incidents.update(
       { incidentId: existing.incidentId },
       {
         incidentType: nextType,
         severity: nextSeverity,
-        peakFlame: Math.max(existing.peakFlame, payload.flame),
-        peakSmoke: Math.max(existing.peakSmoke, payload.smoke),
-        peakGas: Math.max(existing.peakGas, payload.gas),
+        peakFlame,
+        peakSmoke,
+        peakGas,
         pumpActivated: existing.pumpActivated || payload.pump_on,
       },
     );
+
+    // Send push only on meaningful escalation (WARNING -> ALARM_* or GAS_LEAK -> FIRE)
+    const escalatedToAlarm =
+      existing.severity === IncidentSeverity.WARNING && nextSeverity === IncidentSeverity.ALARM;
+    const escalatedToFire =
+      existing.incidentType === IncidentType.GAS_LEAK && nextType === IncidentType.FIRE;
+
+    if (escalatedToAlarm || escalatedToFire) {
+      return {
+        kind: this.stateToNotificationKind(payload.system_state),
+        info: {
+          incidentId: existing.incidentId,
+          deviceId: existing.deviceId,
+          deviceName,
+          peakFlame,
+          peakSmoke,
+          peakGas,
+        },
+      };
+    }
+    return null;
   }
 }
