@@ -1,41 +1,31 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
 import { Repository } from 'typeorm';
 import { FcmToken } from '../users/fcm-token.entity.js';
 import { User } from '../users/user.entity.js';
-import { getJwtSecret } from './guards/jwt-auth.guard.js';
+import type { RegisterFcmTokenDto, RevokeFcmTokenDto } from './dto/fcm-token.dto.js';
+import type { LoginDto } from './dto/login.dto.js';
 import type { JwtPayload } from './interfaces/jwt-payload.interface.js';
-
-// Precomputed dummy bcrypt hash for constant-time login comparison when username doesn't exist
-const DUMMY_HASH = '$2b$10$C6UzMDM.H6dfI/f/IKcEe.1M8u1u2O4yV1eG0Q8rP0b5z2q6r4f8S';
 
 @Injectable()
 export class AuthService {
   constructor(
     @InjectRepository(User) private readonly usersRepo: Repository<User>,
     @InjectRepository(FcmToken) private readonly fcmTokensRepo: Repository<FcmToken>,
+    private readonly jwtService: JwtService,
   ) {}
 
-  async login(username: unknown, password: unknown) {
-    if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
-      throw new BadRequestException({
-        error: { code: 'INVALID_INPUT', message: 'username and password are required' },
-      });
-    }
-
-    const user = await this.usersRepo.findOneBy({ username: username.trim() });
-    const passwordValid = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
+  /** HÀM 1: Đăng nhập — kiểm tra tài khoản, mật khẩu và cấp JWT */
+  async login(dto: LoginDto) {
+    const user = await this.usersRepo.findOneBy({ username: dto.username.trim() });
+    const passwordValid = user ? await bcrypt.compare(dto.password, user.passwordHash) : false;
 
     if (!user || !user.isActive || !passwordValid) {
       throw new UnauthorizedException({
-        error: { code: 'INVALID_CREDENTIALS', message: 'Invalid username or password' },
+        code: 'INVALID_CREDENTIALS',
+        message: 'Invalid username or password',
       });
     }
 
@@ -45,7 +35,7 @@ export class AuthService {
       role: user.role,
     };
 
-    const token = jwt.sign(payload, getJwtSecret(), { expiresIn: '8h' });
+    const token = await this.jwtService.signAsync(payload);
 
     return {
       token,
@@ -58,13 +48,16 @@ export class AuthService {
     };
   }
 
+  /** HÀM 2: Lấy thông tin người dùng hiện tại từ JWT */
   async getMe(userId: string) {
     const user = await this.usersRepo.findOneBy({ userId });
     if (!user || !user.isActive) {
       throw new NotFoundException({
-        error: { code: 'USER_NOT_FOUND', message: 'Authenticated user not found or inactive' },
+        code: 'USER_NOT_FOUND',
+        message: 'Authenticated user not found or inactive',
       });
     }
+
     return {
       user_id: Number(user.userId),
       username: user.username,
@@ -73,23 +66,14 @@ export class AuthService {
     };
   }
 
-  async registerFcmToken(userId: string, token: unknown, deviceLabel: unknown): Promise<void> {
-    if (typeof token !== 'string' || token.trim().length === 0 || token.trim().length > 512) {
-      throw new BadRequestException({
-        error: { code: 'INVALID_TOKEN', message: 'A valid FCM token (1..512 chars) is required' },
-      });
-    }
-
-    const cleanToken = token.trim();
-    const label =
-      typeof deviceLabel === 'string' && deviceLabel.trim().length > 0
-        ? deviceLabel.trim().slice(0, 100)
-        : null;
+  /** HÀM 3: Đăng ký / cập nhật FCM token khi người dùng mở PWA */
+  async registerFcmToken(userId: string, dto: RegisterFcmTokenDto): Promise<void> {
+    const label = dto.device_label?.trim() || null;
 
     await this.fcmTokensRepo.upsert(
       {
         userId,
-        token: cleanToken,
+        token: dto.token.trim(),
         deviceLabel: label,
         isActive: true,
         updatedAt: new Date(),
@@ -98,15 +82,10 @@ export class AuthService {
     );
   }
 
-  async revokeFcmToken(userId: string, token: unknown): Promise<void> {
-    if (typeof token !== 'string' || token.trim().length === 0) {
-      throw new BadRequestException({
-        error: { code: 'INVALID_TOKEN', message: 'FCM token is required' },
-      });
-    }
-
+  /** HÀM 4: Vô hiệu hóa FCM token khi người dùng đăng xuất để ngừng nhận thông báo */
+  async revokeFcmToken(userId: string, dto: RevokeFcmTokenDto): Promise<void> {
     await this.fcmTokensRepo.update(
-      { userId, token: token.trim() },
+      { userId, token: dto.token.trim() },
       { isActive: false, updatedAt: new Date() },
     );
   }

@@ -1,8 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { DeviceCommand } from '../devices/device-command.entity.js';
 import { DeviceConfig } from '../devices/device-config.entity.js';
 import { Device } from '../devices/device.entity.js';
+import { CommandStatus } from '../devices/enums/command.enum.js';
 import { DeviceStatus } from '../devices/enums/device-status.enum.js';
 import {
   IncidentSeverity,
@@ -18,9 +20,11 @@ import {
 import { SystemState } from '../sensor-readings/enums/system-state.enum.js';
 import { SensorReading } from '../sensor-readings/sensor-reading.entity.js';
 import {
+  type CmdAckPayload,
   type EventPayload,
   type StatusPayload,
   type TelemetryPayload,
+  parseCmdAckPayload,
   parseEventPayload,
   parseFireTopic,
   parseStatusPayload,
@@ -40,6 +44,7 @@ export class MqttIngestService {
     @InjectDataSource() private readonly dataSource: DataSource,
     @InjectRepository(Device) private readonly devicesRepo: Repository<Device>,
     @InjectRepository(SensorReading) private readonly readingsRepo: Repository<SensorReading>,
+    @InjectRepository(DeviceCommand) private readonly commandsRepo: Repository<DeviceCommand>,
     private readonly notificationsService: NotificationsService,
   ) {}
 
@@ -76,6 +81,13 @@ export class MqttIngestService {
         return;
       }
       await this.ingestStatus(deviceId, payload, retain);
+    } else if (kind === 'cmd/ack') {
+      const payload = parseCmdAckPayload(rawPayload);
+      if (!payload) {
+        this.logger.warn(`Malformed cmd/ack payload from "${deviceId}": ${rawPayload}`);
+        return;
+      }
+      await this.ingestCmdAck(deviceId, payload);
     }
   }
 
@@ -252,8 +264,34 @@ export class MqttIngestService {
         { status: DeviceStatus.ONLINE, lastSeenAt: new Date() },
       );
     } else {
+      const existing = await this.devicesRepo.findOneBy({ deviceId });
       await this.devicesRepo.update({ deviceId }, { status: DeviceStatus.OFFLINE });
       this.logger.warn(`Device "${deviceId}" reported OFFLINE (retain=${String(retain)})`);
+      if (existing && existing.status === DeviceStatus.ONLINE) {
+        void this.notificationsService.sendDeviceOfflineAlert(deviceId, existing.deviceName);
+      }
+    }
+  }
+
+  async ingestCmdAck(deviceId: string, payload: CmdAckPayload): Promise<void> {
+    const nextStatus =
+      payload.result === 'EXECUTED' ? CommandStatus.EXECUTED : CommandStatus.REJECTED;
+    const result = await this.commandsRepo.update(
+      { commandId: String(payload.command_id), deviceId },
+      {
+        status: nextStatus,
+        rejectReason: payload.result === 'REJECTED' ? payload.reject_reason : null,
+        ackedAt: new Date(),
+      },
+    );
+    if (!result.affected) {
+      this.logger.warn(
+        `Received cmd/ack for unknown command #${payload.command_id} on "${deviceId}"`,
+      );
+    } else {
+      this.logger.log(
+        `Command #${payload.command_id} on "${deviceId}" -> ${nextStatus}${payload.reject_reason ? ` (${payload.reject_reason})` : ''}`,
+      );
     }
   }
 

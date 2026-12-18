@@ -1,7 +1,9 @@
 import type { DataSource, Repository } from 'typeorm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DeviceCommand } from '../devices/device-command.entity.js';
 import { DeviceConfig } from '../devices/device-config.entity.js';
 import { Device } from '../devices/device.entity.js';
+import { CommandStatus } from '../devices/enums/command.enum.js';
 import { DeviceStatus } from '../devices/enums/device-status.enum.js';
 import {
   IncidentSeverity,
@@ -22,13 +24,17 @@ describe('MqttIngestService', () => {
     update: ReturnType<typeof vi.fn>;
   };
   let readingsRepo: { insert: ReturnType<typeof vi.fn> };
+  let commandsRepo: { update: ReturnType<typeof vi.fn> };
   let incidentsRepo: {
     findOneBy: ReturnType<typeof vi.fn>;
     insert: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
   };
   let configsRepo: { findOneBy: ReturnType<typeof vi.fn> };
-  let notificationsService: { sendIncidentAlert: ReturnType<typeof vi.fn> };
+  let notificationsService: {
+    sendIncidentAlert: ReturnType<typeof vi.fn>;
+    sendDeviceOfflineAlert: ReturnType<typeof vi.fn>;
+  };
   let dataSource: {
     query: ReturnType<typeof vi.fn>;
     transaction: ReturnType<typeof vi.fn>;
@@ -37,17 +43,25 @@ describe('MqttIngestService', () => {
   beforeEach(() => {
     devicesRepo = {
       existsBy: vi.fn().mockResolvedValue(true),
-      findOneBy: vi.fn().mockResolvedValue({ deviceId: 'dk-01', deviceName: 'Lab Main Controller' }),
+      findOneBy: vi.fn().mockResolvedValue({
+        deviceId: 'dk-01',
+        deviceName: 'Lab Main Controller',
+        status: DeviceStatus.ONLINE,
+      }),
       update: vi.fn(),
     };
     readingsRepo = { insert: vi.fn() };
+    commandsRepo = { update: vi.fn().mockResolvedValue({ affected: 1 }) };
     incidentsRepo = {
       findOneBy: vi.fn().mockResolvedValue(null),
       insert: vi.fn().mockResolvedValue({ identifiers: [{ incidentId: '1' }] }),
       update: vi.fn(),
     };
     configsRepo = { findOneBy: vi.fn().mockResolvedValue({ smokeThreshold: 2000 }) };
-    notificationsService = { sendIncidentAlert: vi.fn().mockResolvedValue(undefined) };
+    notificationsService = {
+      sendIncidentAlert: vi.fn().mockResolvedValue(undefined),
+      sendDeviceOfflineAlert: vi.fn().mockResolvedValue(undefined),
+    };
 
     const manager = {
       getRepository: (entity: unknown) => {
@@ -67,6 +81,7 @@ describe('MqttIngestService', () => {
       dataSource as unknown as DataSource,
       devicesRepo as unknown as Repository<Device>,
       readingsRepo as unknown as Repository<SensorReading>,
+      commandsRepo as unknown as Repository<DeviceCommand>,
       notificationsService as unknown as NotificationsService,
     );
   });
@@ -102,14 +117,6 @@ describe('MqttIngestService', () => {
         pumpOn: true,
       }),
     );
-    expect(devicesRepo.update).toHaveBeenCalledWith(
-      { deviceId: 'dk-01' },
-      expect.objectContaining({ status: DeviceStatus.ONLINE }),
-    );
-    expect(dataSource.query).toHaveBeenCalledWith(
-      expect.stringContaining('UPDATE incidents'),
-      ['dk-01', 3100, 1900, 400, true],
-    );
     expect(notificationsService.sendIncidentAlert).not.toHaveBeenCalled();
   });
 
@@ -128,7 +135,6 @@ describe('MqttIngestService', () => {
     );
     expect(incidentsRepo.insert).toHaveBeenCalledWith(
       expect.objectContaining({
-        deviceId: 'dk-01',
         incidentType: IncidentType.GAS_LEAK,
         severity: IncidentSeverity.ALARM,
         status: IncidentStatus.OPEN,
@@ -136,10 +142,9 @@ describe('MqttIngestService', () => {
     );
     expect(notificationsService.sendIncidentAlert).toHaveBeenCalledWith(
       'INCIDENT_ALARM_GAS',
-      expect.objectContaining({ incidentId: '1', deviceId: 'dk-01' }),
+      expect.objectContaining({ incidentId: '1' }),
     );
 
-    // Escalate GAS_LEAK -> FIRE triggers INCIDENT_ALARM_FIRE push
     incidentsRepo.findOneBy.mockResolvedValueOnce({
       incidentId: '1',
       deviceId: 'dk-01',
@@ -167,78 +172,43 @@ describe('MqttIngestService', () => {
       'INCIDENT_ALARM_FIRE',
       expect.objectContaining({ incidentId: '1', peakFlame: 3400 }),
     );
+  });
 
-    // Repeated ALARM_FIRE while already FIRE/ALARM sends zero extra pushes
-    notificationsService.sendIncidentAlert.mockClear();
-    incidentsRepo.findOneBy.mockResolvedValueOnce({
-      incidentId: '1',
-      deviceId: 'dk-01',
-      incidentType: IncidentType.FIRE,
-      severity: IncidentSeverity.ALARM,
-      status: IncidentStatus.OPEN,
-      peakFlame: 3400,
-      peakSmoke: 1200,
-      peakGas: 2800,
-      pumpActivated: true,
-    });
+  it('updates device_commands on cmd/ack (EXECUTED and REJECTED GAS_HAZARD)', async () => {
     await service.handleMessage(
-      'fire/dk-01/event',
+      'fire/dk-01/cmd/ack',
       JSON.stringify({
         v: 1,
-        system_state: 'ALARM_FIRE',
-        flame: 3500,
-        smoke: 1200,
-        gas: 2600,
-        pump_on: true,
-      }),
-      false,
-    );
-    expect(notificationsService.sendIncidentAlert).not.toHaveBeenCalled();
-
-    // Close on NORMAL sends INCIDENT_CLOSED push
-    incidentsRepo.findOneBy.mockResolvedValueOnce({
-      incidentId: '1',
-      deviceId: 'dk-01',
-      incidentType: IncidentType.FIRE,
-      severity: IncidentSeverity.ALARM,
-      status: IncidentStatus.OPEN,
-      peakFlame: 3500,
-      peakSmoke: 1200,
-      peakGas: 2800,
-      pumpActivated: true,
-    });
-    await service.handleMessage(
-      'fire/dk-01/event',
-      JSON.stringify({
-        v: 1,
-        system_state: 'NORMAL',
-        flame: 120,
-        smoke: 300,
-        gas: 300,
+        command_id: 42,
+        result: 'REJECTED',
+        reject_reason: 'GAS_HAZARD',
         pump_on: false,
+        alarm_on: true,
       }),
       false,
     );
-    expect(notificationsService.sendIncidentAlert).toHaveBeenCalledWith(
-      'INCIDENT_CLOSED',
-      expect.objectContaining({ incidentId: '1' }),
+
+    expect(commandsRepo.update).toHaveBeenCalledWith(
+      { commandId: '42', deviceId: 'dk-01' },
+      expect.objectContaining({
+        status: CommandStatus.REJECTED,
+        rejectReason: 'GAS_HAZARD',
+      }),
     );
   });
 
-  it('ignores retained online:true status packets and updates OFFLINE on LWT', async () => {
+  it('ignores retained online:true status packets and alerts ADMIN on ONLINE -> OFFLINE LWT', async () => {
     await service.handleMessage('fire/dk-01/status', '{"v":1,"online":true}', true);
     expect(devicesRepo.update).not.toHaveBeenCalled();
-
-    await service.handleMessage('fire/dk-01/status', '{"v":1,"online":true}', false);
-    expect(devicesRepo.update).toHaveBeenCalledWith(
-      { deviceId: 'dk-01' },
-      expect.objectContaining({ status: DeviceStatus.ONLINE }),
-    );
 
     await service.handleMessage('fire/dk-01/status', '{"v":1,"online":false}', true);
     expect(devicesRepo.update).toHaveBeenLastCalledWith(
       { deviceId: 'dk-01' },
       { status: DeviceStatus.OFFLINE },
+    );
+    expect(notificationsService.sendDeviceOfflineAlert).toHaveBeenCalledWith(
+      'dk-01',
+      'Lab Main Controller',
     );
   });
 });

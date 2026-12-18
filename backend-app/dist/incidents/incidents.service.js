@@ -14,7 +14,6 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, Repository } from 'typeorm';
 import { DeviceCommand } from '../devices/device-command.entity.js';
-import { IncidentStatus, IncidentType } from './enums/incident.enum.js';
 import { Incident } from './incident.entity.js';
 let IncidentsService = class IncidentsService {
     incidentsRepo;
@@ -24,26 +23,13 @@ let IncidentsService = class IncidentsService {
         this.commandsRepo = commandsRepo;
     }
     async listIncidents(query) {
-        const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
-        const pageSize = Math.min(100, Math.max(1, Number.parseInt(query.page_size ?? '20', 10) || 20));
+        const page = query.page ?? 1;
+        const pageSize = query.page_size ?? 20;
         const where = {};
-        if (query.status) {
-            if (query.status !== IncidentStatus.OPEN && query.status !== IncidentStatus.CLOSED) {
-                throw new BadRequestException({
-                    error: { code: 'INVALID_QUERY', message: 'status must be OPEN or CLOSED' },
-                });
-            }
+        if (query.status)
             where.status = query.status;
-        }
-        if (query.incident_type) {
-            if (query.incident_type !== IncidentType.FIRE &&
-                query.incident_type !== IncidentType.GAS_LEAK) {
-                throw new BadRequestException({
-                    error: { code: 'INVALID_QUERY', message: 'incident_type must be FIRE or GAS_LEAK' },
-                });
-            }
+        if (query.incident_type)
             where.incidentType = query.incident_type;
-        }
         const [items, total] = await this.incidentsRepo.findAndCount({
             where,
             order: { startedAt: 'DESC' },
@@ -60,13 +46,15 @@ let IncidentsService = class IncidentsService {
     async getIncidentDetail(rawId) {
         if (!/^\d+$/.test(rawId)) {
             throw new BadRequestException({
-                error: { code: 'INVALID_ID', message: 'incident_id must be a positive integer' },
+                code: 'INVALID_ID',
+                message: 'incident_id must be a positive integer',
             });
         }
         const incident = await this.incidentsRepo.findOneBy({ incidentId: rawId });
         if (!incident) {
             throw new NotFoundException({
-                error: { code: 'INCIDENT_NOT_FOUND', message: `Incident #${rawId} not found` },
+                code: 'INCIDENT_NOT_FOUND',
+                message: `Incident #${rawId} not found`,
             });
         }
         const endWindow = incident.closedAt ?? new Date();

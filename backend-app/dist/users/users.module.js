@@ -8,12 +8,16 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { FcmToken } from './fcm-token.entity.js';
 import { User } from './user.entity.js';
+import { UsersController } from './users.controller.js';
+import { UsersService } from './users.service.js';
 let UsersModule = class UsersModule {
 };
 UsersModule = __decorate([
     Module({
         imports: [TypeOrmModule.forFeature([User, FcmToken])],
-        exports: [TypeOrmModule],
+        controllers: [UsersController],
+        providers: [UsersService],
+        exports: [TypeOrmModule, UsersService],
     })
 ], UsersModule);
 export { UsersModule };

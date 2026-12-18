@@ -12,6 +12,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 };
 var DatabaseSeedService_1;
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
@@ -22,25 +23,27 @@ import { DeviceType } from '../devices/enums/device-type.enum.js';
 import { UserRole } from '../users/enums/user-role.enum.js';
 import { User } from '../users/user.entity.js';
 let DatabaseSeedService = DatabaseSeedService_1 = class DatabaseSeedService {
+    config;
     usersRepo;
     devicesRepo;
     configsRepo;
     logger = new Logger(DatabaseSeedService_1.name);
-    constructor(usersRepo, devicesRepo, configsRepo) {
+    constructor(config, usersRepo, devicesRepo, configsRepo) {
+        this.config = config;
         this.usersRepo = usersRepo;
         this.devicesRepo = devicesRepo;
         this.configsRepo = configsRepo;
     }
     async onApplicationBootstrap() {
-        if (process.env.SKIP_DB_SEED === 'true')
+        if (this.config.get('SKIP_DB_SEED') === 'true')
             return;
         await this.seedInitialAdmin();
         await this.seedInitialDevice();
     }
     async seedInitialAdmin() {
-        const username = process.env.INIT_ADMIN_USER || 'admin';
-        const password = process.env.INIT_ADMIN_PASSWORD || 'admin123';
-        const fullName = process.env.INIT_ADMIN_NAME || 'System Administrator';
+        const username = this.config.get('INIT_ADMIN_USER', 'admin');
+        const password = this.config.get('INIT_ADMIN_PASSWORD', 'admin123');
+        const fullName = this.config.get('INIT_ADMIN_NAME', 'System Administrator');
         const existing = await this.usersRepo.findOneBy({ username });
         if (existing)
             return;
@@ -61,9 +64,9 @@ let DatabaseSeedService = DatabaseSeedService_1 = class DatabaseSeedService {
         this.logger.log(`Seeded initial ADMIN user "${username}"`);
     }
     async seedInitialDevice() {
-        const deviceId = process.env.INIT_DEVICE_ID || 'dk-01';
-        const deviceName = process.env.INIT_DEVICE_NAME || 'Lab Main Controller';
-        const zoneCode = process.env.INIT_ZONE_CODE || 'zone-01';
+        const deviceId = this.config.get('INIT_DEVICE_ID', 'dk-01');
+        const deviceName = this.config.get('INIT_DEVICE_NAME', 'Lab Main Controller');
+        const zoneCode = this.config.get('INIT_ZONE_CODE', 'zone-01');
         await this.devicesRepo
             .createQueryBuilder()
             .insert()
@@ -99,10 +102,11 @@ let DatabaseSeedService = DatabaseSeedService_1 = class DatabaseSeedService {
 };
 DatabaseSeedService = DatabaseSeedService_1 = __decorate([
     Injectable(),
-    __param(0, InjectRepository(User)),
-    __param(1, InjectRepository(Device)),
-    __param(2, InjectRepository(DeviceConfig)),
-    __metadata("design:paramtypes", [Repository,
+    __param(1, InjectRepository(User)),
+    __param(2, InjectRepository(Device)),
+    __param(3, InjectRepository(DeviceConfig)),
+    __metadata("design:paramtypes", [ConfigService,
+        Repository,
         Repository,
         Repository])
 ], DatabaseSeedService);

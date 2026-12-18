@@ -11,14 +11,15 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
 import { Controller, Get, Param, Query } from '@nestjs/common';
+import { ListIncidentsQueryDto } from './dto/list-incidents-query.dto.js';
 import { IncidentsService } from './incidents.service.js';
 let IncidentsController = class IncidentsController {
     incidentsService;
     constructor(incidentsService) {
         this.incidentsService = incidentsService;
     }
-    list(status, incident_type, page, page_size) {
-        return this.incidentsService.listIncidents({ status, incident_type, page, page_size });
+    list(query) {
+        return this.incidentsService.listIncidents(query);
     }
     getDetail(id) {
         return this.incidentsService.getIncidentDetail(id);
@@ -26,12 +27,9 @@ let IncidentsController = class IncidentsController {
 };
 __decorate([
     Get(),
-    __param(0, Query('status')),
-    __param(1, Query('incident_type')),
-    __param(2, Query('page')),
-    __param(3, Query('page_size')),
+    __param(0, Query()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String, String]),
+    __metadata("design:paramtypes", [ListIncidentsQueryDto]),
     __metadata("design:returntype", void 0)
 ], IncidentsController.prototype, "list", null);
 __decorate([

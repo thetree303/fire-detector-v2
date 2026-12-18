@@ -1,4 +1,5 @@
 import { Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
@@ -14,21 +15,23 @@ export class DatabaseSeedService implements OnApplicationBootstrap {
   private readonly logger = new Logger(DatabaseSeedService.name);
 
   constructor(
+    private readonly config: ConfigService,
     @InjectRepository(User) private readonly usersRepo: Repository<User>,
     @InjectRepository(Device) private readonly devicesRepo: Repository<Device>,
     @InjectRepository(DeviceConfig) private readonly configsRepo: Repository<DeviceConfig>,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    if (process.env.SKIP_DB_SEED === 'true') return;
+    if (this.config.get<string>('SKIP_DB_SEED') === 'true') return;
     await this.seedInitialAdmin();
     await this.seedInitialDevice();
   }
 
+  /** HÀM 1: Tạo tài khoản ADMIN mặc định nếu chưa tồn tại */
   private async seedInitialAdmin(): Promise<void> {
-    const username = process.env.INIT_ADMIN_USER || 'admin';
-    const password = process.env.INIT_ADMIN_PASSWORD || 'admin123';
-    const fullName = process.env.INIT_ADMIN_NAME || 'System Administrator';
+    const username = this.config.get<string>('INIT_ADMIN_USER', 'admin');
+    const password = this.config.get<string>('INIT_ADMIN_PASSWORD', 'admin123');
+    const fullName = this.config.get<string>('INIT_ADMIN_NAME', 'System Administrator');
 
     const existing = await this.usersRepo.findOneBy({ username });
     if (existing) return;
@@ -51,10 +54,11 @@ export class DatabaseSeedService implements OnApplicationBootstrap {
     this.logger.log(`Seeded initial ADMIN user "${username}"`);
   }
 
+  /** HÀM 2: Tạo thiết bị điều khiển ESP32 mặc định cùng cấu hình ngưỡng ban đầu */
   private async seedInitialDevice(): Promise<void> {
-    const deviceId = process.env.INIT_DEVICE_ID || 'dk-01';
-    const deviceName = process.env.INIT_DEVICE_NAME || 'Lab Main Controller';
-    const zoneCode = process.env.INIT_ZONE_CODE || 'zone-01';
+    const deviceId = this.config.get<string>('INIT_DEVICE_ID', 'dk-01');
+    const deviceName = this.config.get<string>('INIT_DEVICE_NAME', 'Lab Main Controller');
+    const zoneCode = this.config.get<string>('INIT_ZONE_CODE', 'zone-01');
 
     await this.devicesRepo
       .createQueryBuilder()

@@ -35,6 +35,15 @@ export interface StatusPayload {
   rssi?: number;
 }
 
+export interface CmdAckPayload {
+  v: 1;
+  command_id: number;
+  result: 'EXECUTED' | 'REJECTED';
+  reject_reason: string | null;
+  pump_on: boolean;
+  alarm_on: boolean;
+}
+
 const VALID_STATES = new Set<string>(Object.values(SystemState));
 
 function isAdcInt(val: unknown): val is number {
@@ -126,5 +135,29 @@ export function parseStatusPayload(raw: string): StatusPayload | null {
     online: obj.online,
     fw: typeof obj.fw === 'string' ? obj.fw : undefined,
     rssi: typeof obj.rssi === 'number' ? obj.rssi : undefined,
+  };
+}
+
+export function parseCmdAckPayload(raw: string): CmdAckPayload | null {
+  const obj = parseJsonObject(raw);
+  if (!obj || obj.v !== 1) return null;
+  if (
+    typeof obj.command_id !== 'number' ||
+    !Number.isInteger(obj.command_id) ||
+    obj.command_id < 1 ||
+    (obj.result !== 'EXECUTED' && obj.result !== 'REJECTED') ||
+    (obj.reject_reason !== null && typeof obj.reject_reason !== 'string') ||
+    typeof obj.pump_on !== 'boolean' ||
+    typeof obj.alarm_on !== 'boolean'
+  ) {
+    return null;
+  }
+  return {
+    v: 1,
+    command_id: obj.command_id,
+    result: obj.result,
+    reject_reason: obj.reject_reason,
+    pump_on: obj.pump_on,
+    alarm_on: obj.alarm_on,
   };
 }

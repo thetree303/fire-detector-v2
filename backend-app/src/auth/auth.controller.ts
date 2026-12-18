@@ -2,6 +2,8 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Post } from '@nest
 import { AuthService } from './auth.service.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import { Public } from './decorators/public.decorator.js';
+import { RegisterFcmTokenDto, RevokeFcmTokenDto } from './dto/fcm-token.dto.js';
+import { LoginDto } from './dto/login.dto.js';
 import type { AuthenticatedUser } from './interfaces/jwt-payload.interface.js';
 
 @Controller('api')
@@ -11,8 +13,8 @@ export class AuthController {
   @Public()
   @Post('auth/login')
   @HttpCode(HttpStatus.OK)
-  login(@Body() body: { username?: unknown; password?: unknown }) {
-    return this.authService.login(body?.username, body?.password);
+  login(@Body() dto: LoginDto) {
+    return this.authService.login(dto);
   }
 
   @Get('auth/me')
@@ -24,9 +26,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async registerFcmToken(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { token?: unknown; device_label?: unknown },
+    @Body() dto: RegisterFcmTokenDto,
   ) {
-    await this.authService.registerFcmToken(user.userId, body?.token, body?.device_label);
+    await this.authService.registerFcmToken(user.userId, dto);
     return { ok: true };
   }
 
@@ -34,8 +36,8 @@ export class AuthController {
   @HttpCode(HttpStatus.NO_CONTENT)
   async revokeFcmToken(
     @CurrentUser() user: AuthenticatedUser,
-    @Body() body: { token?: unknown },
+    @Body() dto: RevokeFcmTokenDto,
   ) {
-    await this.authService.revokeFcmToken(user.userId, body?.token);
+    await this.authService.revokeFcmToken(user.userId, dto);
   }
 }

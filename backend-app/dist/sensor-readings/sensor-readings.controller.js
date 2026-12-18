@@ -11,24 +11,23 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
     return function (target, key) { decorator(target, key, paramIndex); }
 };
 import { Controller, Get, Param, Query } from '@nestjs/common';
+import { GetReadingsQueryDto } from './dto/get-readings-query.dto.js';
 import { SensorReadingsService } from './sensor-readings.service.js';
 let SensorReadingsController = class SensorReadingsController {
     sensorReadingsService;
     constructor(sensorReadingsService) {
         this.sensorReadingsService = sensorReadingsService;
     }
-    getReadings(deviceId, limit, from, to) {
-        return this.sensorReadingsService.getDeviceReadings(deviceId, { limit, from, to });
+    getReadings(deviceId, query) {
+        return this.sensorReadingsService.getDeviceReadings(deviceId, query);
     }
 };
 __decorate([
     Get(':id/readings'),
     __param(0, Param('id')),
-    __param(1, Query('limit')),
-    __param(2, Query('from')),
-    __param(3, Query('to')),
+    __param(1, Query()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [String, String, String, String]),
+    __metadata("design:paramtypes", [String, GetReadingsQueryDto]),
     __metadata("design:returntype", void 0)
 ], SensorReadingsController.prototype, "getReadings", null);
 SensorReadingsController = __decorate([

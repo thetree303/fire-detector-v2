@@ -1,8 +1,9 @@
+import { GetReadingsQueryDto } from './dto/get-readings-query.dto.js';
 import { SensorReadingsService } from './sensor-readings.service.js';
 export declare class SensorReadingsController {
     private readonly sensorReadingsService;
     constructor(sensorReadingsService: SensorReadingsService);
-    getReadings(deviceId: string, limit?: string, from?: string, to?: string): Promise<{
+    getReadings(deviceId: string, query: GetReadingsQueryDto): Promise<{
         device_id: string;
         points: {
             reading_id: number;

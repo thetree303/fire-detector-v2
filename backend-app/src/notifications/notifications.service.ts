@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { cert, getApps, initializeApp, type ServiceAccount } from 'firebase-admin/app';
 import { getMessaging, type Messaging } from 'firebase-admin/messaging';
@@ -32,20 +33,25 @@ export class NotificationsService implements OnModuleInit {
   private readonly logger = new Logger(NotificationsService.name);
   private messaging: Messaging | null = null;
 
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly config: ConfigService,
+    @InjectDataSource() private readonly dataSource: DataSource,
+  ) {}
 
   onModuleInit(): void {
-    if (process.env.FCM_DISABLED === 'true') {
+    if (this.config.get<string>('FCM_DISABLED') === 'true') {
       this.logger.log('FCM disabled via FCM_DISABLED=true');
       return;
     }
 
-    const saPath =
-      process.env.FIREBASE_SERVICE_ACCOUNT_PATH ?? './secrets/firebase-service-account.json';
+    const saPath = this.config.get<string>(
+      'FIREBASE_SERVICE_ACCOUNT_PATH',
+      './secrets/firebase-service-account.json',
+    );
 
     if (!existsSync(saPath)) {
       this.logger.warn(
-        `FCM running in dry-run mode (service account JSON not found at "${saPath}"). Drop the file there to enable real Web Push.`,
+        `FCM running in dry-run mode (service account JSON not found at "${saPath}").`,
       );
       return;
     }
@@ -64,9 +70,11 @@ export class NotificationsService implements OnModuleInit {
     }
   }
 
+  /** HÀM 1: Gửi Web Push khi sự cố mở, leo thang hoặc kết thúc */
   async sendIncidentAlert(kind: NotificationKind, info: IncidentPushPayload): Promise<void> {
     const url = `/incidents/${info.incidentId}`;
     const { title, body } = this.buildIncidentCopy(kind, info);
+
     await this.dispatchToActiveTokens(false, {
       title,
       body,
@@ -79,6 +87,7 @@ export class NotificationsService implements OnModuleInit {
     });
   }
 
+  /** HÀM 2: Gửi Web Push cho tài khoản ADMIN khi thiết bị mất kết nối */
   async sendDeviceOfflineAlert(deviceId: string, deviceName: string): Promise<void> {
     await this.dispatchToActiveTokens(true, {
       title: `Thiết bị mất kết nối: ${deviceName}`,
@@ -124,6 +133,7 @@ export class NotificationsService implements OnModuleInit {
     }
   }
 
+  /** HÀM 3: Gửi multicast tới danh sách FCM token đang hoạt động và tự dọn token hỏng */
   private async dispatchToActiveTokens(
     adminOnly: boolean,
     message: { title: string; body: string; data: Record<string, string> },
@@ -145,7 +155,7 @@ export class NotificationsService implements OnModuleInit {
 
       if (!this.messaging) {
         this.logger.log(
-          `[FCM DRY-RUN] ${message.data.kind} -> ${tokens.length} token(s) | ${message.title} (${message.data.url})`,
+          `[FCM DRY-RUN] ${message.data.kind} -> ${tokens.length} token(s) | ${message.title}`,
         );
         return;
       }
@@ -154,9 +164,7 @@ export class NotificationsService implements OnModuleInit {
         tokens,
         notification: { title: message.title, body: message.body },
         data: message.data,
-        webpush: {
-          fcmOptions: { link: message.data.url },
-        },
+        webpush: { fcmOptions: { link: message.data.url } },
       });
 
       const deadTokens: string[] = [];

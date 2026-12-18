@@ -9,25 +9,28 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 };
 var MqttService_1;
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import mqtt from 'mqtt';
 import { MqttIngestService } from './mqtt-ingest.service.js';
 let MqttService = MqttService_1 = class MqttService {
+    config;
     ingestService;
     logger = new Logger(MqttService_1.name);
     client = null;
     connected = false;
-    constructor(ingestService) {
+    constructor(config, ingestService) {
+        this.config = config;
         this.ingestService = ingestService;
     }
     onModuleInit() {
-        if (process.env.MQTT_DISABLED === 'true') {
+        if (this.config.get('MQTT_DISABLED') === 'true') {
             this.logger.log('MQTT client disabled via MQTT_DISABLED=true');
             return;
         }
-        const brokerUrl = process.env.MQTT_BROKER_URL ?? 'mqtt://127.0.0.1:1883';
-        const username = process.env.MQTT_USERNAME ?? 'backend';
-        const password = process.env.MQTT_PASSWORD ?? 'backend_mqtt_pass';
-        const clientId = process.env.MQTT_CLIENT_ID ?? 'fire-backend-main';
+        const brokerUrl = this.config.get('MQTT_BROKER_URL', 'mqtt://127.0.0.1:1883');
+        const username = this.config.get('MQTT_USERNAME', 'backend');
+        const password = this.config.get('MQTT_PASSWORD', 'backend_mqtt_pass');
+        const clientId = this.config.get('MQTT_CLIENT_ID', 'fire-backend-main');
         this.client = mqtt.connect(brokerUrl, {
             clientId,
             username,
@@ -97,7 +100,8 @@ let MqttService = MqttService_1 = class MqttService {
 };
 MqttService = MqttService_1 = __decorate([
     Injectable(),
-    __metadata("design:paramtypes", [MqttIngestService])
+    __metadata("design:paramtypes", [ConfigService,
+        MqttIngestService])
 ], MqttService);
 export { MqttService };
 //# sourceMappingURL=mqtt.service.js.map

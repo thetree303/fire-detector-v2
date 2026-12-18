@@ -13,6 +13,7 @@ var __param = (this && this.__param) || function (paramIndex, decorator) {
 var NotificationsService_1;
 import { existsSync, readFileSync } from 'node:fs';
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { cert, getApps, initializeApp } from 'firebase-admin/app';
 import { getMessaging } from 'firebase-admin/messaging';
@@ -23,20 +24,22 @@ const DEAD_TOKEN_CODES = new Set([
     'messaging/invalid-argument',
 ]);
 let NotificationsService = NotificationsService_1 = class NotificationsService {
+    config;
     dataSource;
     logger = new Logger(NotificationsService_1.name);
     messaging = null;
-    constructor(dataSource) {
+    constructor(config, dataSource) {
+        this.config = config;
         this.dataSource = dataSource;
     }
     onModuleInit() {
-        if (process.env.FCM_DISABLED === 'true') {
+        if (this.config.get('FCM_DISABLED') === 'true') {
             this.logger.log('FCM disabled via FCM_DISABLED=true');
             return;
         }
-        const saPath = process.env.FIREBASE_SERVICE_ACCOUNT_PATH ?? './secrets/firebase-service-account.json';
+        const saPath = this.config.get('FIREBASE_SERVICE_ACCOUNT_PATH', './secrets/firebase-service-account.json');
         if (!existsSync(saPath)) {
-            this.logger.warn(`FCM running in dry-run mode (service account JSON not found at "${saPath}"). Drop the file there to enable real Web Push.`);
+            this.logger.warn(`FCM running in dry-run mode (service account JSON not found at "${saPath}").`);
             return;
         }
         try {
@@ -119,16 +122,14 @@ let NotificationsService = NotificationsService_1 = class NotificationsService {
             if (tokens.length === 0)
                 return;
             if (!this.messaging) {
-                this.logger.log(`[FCM DRY-RUN] ${message.data.kind} -> ${tokens.length} token(s) | ${message.title} (${message.data.url})`);
+                this.logger.log(`[FCM DRY-RUN] ${message.data.kind} -> ${tokens.length} token(s) | ${message.title}`);
                 return;
             }
             const res = await this.messaging.sendEachForMulticast({
                 tokens,
                 notification: { title: message.title, body: message.body },
                 data: message.data,
-                webpush: {
-                    fcmOptions: { link: message.data.url },
-                },
+                webpush: { fcmOptions: { link: message.data.url } },
             });
             const deadTokens = [];
             res.responses.forEach((r, idx) => {
@@ -150,8 +151,9 @@ let NotificationsService = NotificationsService_1 = class NotificationsService {
 };
 NotificationsService = NotificationsService_1 = __decorate([
     Injectable(),
-    __param(0, InjectDataSource()),
-    __metadata("design:paramtypes", [DataSource])
+    __param(1, InjectDataSource()),
+    __metadata("design:paramtypes", [ConfigService,
+        DataSource])
 ], NotificationsService);
 export { NotificationsService };
 //# sourceMappingURL=notifications.service.js.map

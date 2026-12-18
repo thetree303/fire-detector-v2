@@ -5,20 +5,20 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
-import jwt from 'jsonwebtoken';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 import type { AuthenticatedUser, JwtPayload } from '../interfaces/jwt-payload.interface.js';
 
-export function getJwtSecret(): string {
-  return process.env.JWT_SECRET || 'dev-change-this-jwt-secret-min-32-chars-2026';
-}
-
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly jwtService: JwtService,
+  ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Bỏ qua kiểm tra JWT nếu route có đánh dấu @Public()
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -27,18 +27,17 @@ export class JwtAuthGuard implements CanActivate {
 
     const req = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
     const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      throw new UnauthorizedException({
-        error: { code: 'UNAUTHORIZED', message: 'Missing or invalid Authorization header' },
-      });
+    if (!authHeader?.startsWith('Bearer ')) {
+      throw new UnauthorizedException('Missing or invalid Authorization header');
     }
 
     const token = authHeader.slice(7).trim();
     try {
-      const decoded = jwt.verify(token, getJwtSecret()) as JwtPayload;
+      const decoded = await this.jwtService.verifyAsync<JwtPayload>(token);
       if (!decoded?.sub || !decoded?.username || !decoded?.role) {
         throw new Error('Invalid token payload');
       }
+
       req.user = {
         userId: String(decoded.sub),
         username: decoded.username,
@@ -46,9 +45,7 @@ export class JwtAuthGuard implements CanActivate {
       };
       return true;
     } catch {
-      throw new UnauthorizedException({
-        error: { code: 'UNAUTHORIZED', message: 'Invalid or expired access token' },
-      });
+      throw new UnauthorizedException('Invalid or expired access token');
     }
   }
 }

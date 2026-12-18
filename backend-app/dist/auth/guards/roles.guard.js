@@ -24,9 +24,7 @@ let RolesGuard = class RolesGuard {
             return true;
         const req = context.switchToHttp().getRequest();
         if (!req.user || !requiredRoles.includes(req.user.role)) {
-            throw new ForbiddenException({
-                error: { code: 'FORBIDDEN', message: 'Insufficient permissions for this action' },
-            });
+            throw new ForbiddenException('Insufficient permissions for this action');
         }
         return true;
     }

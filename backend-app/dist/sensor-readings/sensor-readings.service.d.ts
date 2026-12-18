@@ -1,21 +1,14 @@
-import { type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 import { Device } from '../devices/device.entity.js';
+import type { GetReadingsQueryDto } from './dto/get-readings-query.dto.js';
 import { SensorReading } from './sensor-reading.entity.js';
-export declare class SensorReadingsService implements OnModuleInit, OnModuleDestroy {
+export declare class SensorReadingsService {
     private readonly dataSource;
     private readonly readingsRepo;
     private readonly devicesRepo;
     private readonly logger;
-    private timer;
     constructor(dataSource: DataSource, readingsRepo: Repository<SensorReading>, devicesRepo: Repository<Device>);
-    onModuleInit(): void;
-    onModuleDestroy(): void;
-    getDeviceReadings(deviceId: string, query: {
-        limit?: string;
-        from?: string;
-        to?: string;
-    }): Promise<{
+    getDeviceReadings(deviceId: string, query: GetReadingsQueryDto): Promise<{
         device_id: string;
         points: {
             reading_id: number;

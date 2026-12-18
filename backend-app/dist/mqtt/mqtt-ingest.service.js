@@ -14,25 +14,29 @@ var MqttIngestService_1;
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { DeviceCommand } from '../devices/device-command.entity.js';
 import { DeviceConfig } from '../devices/device-config.entity.js';
 import { Device } from '../devices/device.entity.js';
+import { CommandStatus } from '../devices/enums/command.enum.js';
 import { DeviceStatus } from '../devices/enums/device-status.enum.js';
 import { IncidentSeverity, IncidentStatus, IncidentType, } from '../incidents/enums/incident.enum.js';
 import { Incident } from '../incidents/incident.entity.js';
 import { NotificationsService, } from '../notifications/notifications.service.js';
 import { SystemState } from '../sensor-readings/enums/system-state.enum.js';
 import { SensorReading } from '../sensor-readings/sensor-reading.entity.js';
-import { parseEventPayload, parseFireTopic, parseStatusPayload, parseTelemetryPayload, } from './interfaces/mqtt-payloads.interface.js';
+import { parseCmdAckPayload, parseEventPayload, parseFireTopic, parseStatusPayload, parseTelemetryPayload, } from './interfaces/mqtt-payloads.interface.js';
 let MqttIngestService = MqttIngestService_1 = class MqttIngestService {
     dataSource;
     devicesRepo;
     readingsRepo;
+    commandsRepo;
     notificationsService;
     logger = new Logger(MqttIngestService_1.name);
-    constructor(dataSource, devicesRepo, readingsRepo, notificationsService) {
+    constructor(dataSource, devicesRepo, readingsRepo, commandsRepo, notificationsService) {
         this.dataSource = dataSource;
         this.devicesRepo = devicesRepo;
         this.readingsRepo = readingsRepo;
+        this.commandsRepo = commandsRepo;
         this.notificationsService = notificationsService;
     }
     async handleMessage(topic, rawPayload, retain = false) {
@@ -68,6 +72,14 @@ let MqttIngestService = MqttIngestService_1 = class MqttIngestService {
                 return;
             }
             await this.ingestStatus(deviceId, payload, retain);
+        }
+        else if (kind === 'cmd/ack') {
+            const payload = parseCmdAckPayload(rawPayload);
+            if (!payload) {
+                this.logger.warn(`Malformed cmd/ack payload from "${deviceId}": ${rawPayload}`);
+                return;
+            }
+            await this.ingestCmdAck(deviceId, payload);
         }
     }
     async ingestTelemetry(deviceId, payload) {
@@ -202,8 +214,26 @@ let MqttIngestService = MqttIngestService_1 = class MqttIngestService {
             await this.devicesRepo.update({ deviceId }, { status: DeviceStatus.ONLINE, lastSeenAt: new Date() });
         }
         else {
+            const existing = await this.devicesRepo.findOneBy({ deviceId });
             await this.devicesRepo.update({ deviceId }, { status: DeviceStatus.OFFLINE });
             this.logger.warn(`Device "${deviceId}" reported OFFLINE (retain=${String(retain)})`);
+            if (existing && existing.status === DeviceStatus.ONLINE) {
+                void this.notificationsService.sendDeviceOfflineAlert(deviceId, existing.deviceName);
+            }
+        }
+    }
+    async ingestCmdAck(deviceId, payload) {
+        const nextStatus = payload.result === 'EXECUTED' ? CommandStatus.EXECUTED : CommandStatus.REJECTED;
+        const result = await this.commandsRepo.update({ commandId: String(payload.command_id), deviceId }, {
+            status: nextStatus,
+            rejectReason: payload.result === 'REJECTED' ? payload.reject_reason : null,
+            ackedAt: new Date(),
+        });
+        if (!result.affected) {
+            this.logger.warn(`Received cmd/ack for unknown command #${payload.command_id} on "${deviceId}"`);
+        }
+        else {
+            this.logger.log(`Command #${payload.command_id} on "${deviceId}" -> ${nextStatus}${payload.reject_reason ? ` (${payload.reject_reason})` : ''}`);
         }
     }
     stateToNotificationKind(state) {
@@ -254,7 +284,9 @@ MqttIngestService = MqttIngestService_1 = __decorate([
     __param(0, InjectDataSource()),
     __param(1, InjectRepository(Device)),
     __param(2, InjectRepository(SensorReading)),
+    __param(3, InjectRepository(DeviceCommand)),
     __metadata("design:paramtypes", [DataSource,
+        Repository,
         Repository,
         Repository,
         NotificationsService])

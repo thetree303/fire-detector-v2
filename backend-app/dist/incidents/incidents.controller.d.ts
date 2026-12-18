@@ -1,8 +1,9 @@
+import { ListIncidentsQueryDto } from './dto/list-incidents-query.dto.js';
 import { IncidentsService } from './incidents.service.js';
 export declare class IncidentsController {
     private readonly incidentsService;
     constructor(incidentsService: IncidentsService);
-    list(status?: string, incident_type?: string, page?: string, page_size?: string): Promise<{
+    list(query: ListIncidentsQueryDto): Promise<{
         items: {
             incident_id: number;
             device_id: string;

@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './database/database.module.js';
@@ -20,12 +22,16 @@ import { UsersModule } from './users/users.module.js';
 
 @Module({
   imports: [
+    ConfigModule.forRoot({ isGlobal: true }),
+    ScheduleModule.forRoot(),
     TypeOrmModule.forRootAsync({
-      useFactory: () => ({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
         type: 'postgres',
-        url:
-          process.env.DATABASE_URL ??
+        url: config.get<string>(
+          'DATABASE_URL',
           'postgres://fire_user:fire_pass@127.0.0.1:5432/fire_detector',
+        ),
         entities: [User, FcmToken, Device, DeviceConfig, SensorReading, Incident, DeviceCommand],
         migrations: [InitialSchema1765000000000],
         synchronize: false,

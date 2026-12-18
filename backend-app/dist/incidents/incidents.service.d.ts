@@ -1,23 +1,18 @@
 import { Repository } from 'typeorm';
 import { DeviceCommand } from '../devices/device-command.entity.js';
-import { IncidentStatus, IncidentType } from './enums/incident.enum.js';
+import type { ListIncidentsQueryDto } from './dto/list-incidents-query.dto.js';
 import { Incident } from './incident.entity.js';
 export declare class IncidentsService {
     private readonly incidentsRepo;
     private readonly commandsRepo;
     constructor(incidentsRepo: Repository<Incident>, commandsRepo: Repository<DeviceCommand>);
-    listIncidents(query: {
-        status?: string;
-        incident_type?: string;
-        page?: string;
-        page_size?: string;
-    }): Promise<{
+    listIncidents(query: ListIncidentsQueryDto): Promise<{
         items: {
             incident_id: number;
             device_id: string;
-            incident_type: IncidentType;
+            incident_type: import("./enums/incident.enum.js").IncidentType;
             severity: import("./enums/incident.enum.js").IncidentSeverity;
-            status: IncidentStatus;
+            status: import("./enums/incident.enum.js").IncidentStatus;
             peak_flame: number;
             peak_smoke: number;
             peak_gas: number;
@@ -33,9 +28,9 @@ export declare class IncidentsService {
         incident: {
             incident_id: number;
             device_id: string;
-            incident_type: IncidentType;
+            incident_type: import("./enums/incident.enum.js").IncidentType;
             severity: import("./enums/incident.enum.js").IncidentSeverity;
-            status: IncidentStatus;
+            status: import("./enums/incident.enum.js").IncidentStatus;
             peak_flame: number;
             peak_smoke: number;
             peak_gas: number;

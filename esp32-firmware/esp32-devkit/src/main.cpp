@@ -1,28 +1,47 @@
 #include <Arduino.h>
+#include <PubSubClient.h>
+#include <WiFi.h>
+#include <WiFiManager.h>
 #include <esp_idf_version.h>
 #include <esp_task_wdt.h>
+#include "secrets.h"
 
 // ============== 1. CẤU HÌNH CHÂN GPIO (CHỈ DÙNG ADC1 CHO CẢM BIẾN) ==============
 #define PIN_FLAME         34  // ADC1_CH6: Cảm biến lửa hồng ngoại (active-low)
 #define PIN_SMOKE         35  // ADC1_CH7: Cảm biến khói MQ-2 (qua cầu phân áp <= 3.3V)
 #define PIN_GAS           32  // ADC1_CH4: Cảm biến khí gas MQ-6 (qua cầu phân áp <= 3.3V)
 
-#define PIN_PUMP          26  // Điều khiển Relay máy bơm nước
+#define PIN_PUMP          26  // Điều khiển Relay máy bơm nước (active-HIGH)
 #define PIN_BUZZER        27  // Điều khiển còi báo động
 #define PIN_LED           25  // Đèn LED báo trạng thái
-#define PIN_SILENCE_BTN   33  // Nút nhấn tắt còi vật lý (INPUT_PULLUP, nhấn nối GND)
+#define PIN_SILENCE_BTN   33  // Nút nhấn vật lý: nhấn nhanh tắt còi / giữ 5s (NORMAL) mở cấu hình WiFi
 
 #define FLAME_ACTIVE_LOW  1   // Đảo 4095 - raw để quy ước chung: số càng cao = càng nguy hiểm
 #define PUMP_ON_LEVEL     HIGH
 #define PUMP_OFF_LEVEL    LOW
 
-// ============== 2. HẰNG SỐ AN TOÀN & THAM SỐ NGƯỠNG ==============
-const unsigned long SAMPLE_INTERVAL_MS = 1000;  // Chu kỳ đọc cảm biến 1 giây
-const unsigned long MQ_WARMUP_MS       = 60000; // 60s làm nóng MQ-2 / MQ-6 lúc mới cấp nguồn
-const unsigned long BTN_DEBOUNCE_MS    = 50;    // Chống dội nút nhấn 50 ms
-const uint32_t      WDT_TIMEOUT_SEC    = 10;    // Watchdog phần cứng 10 giây
-const int           WARN_CYCLES        = 3;     // 3 giây khói/gas vượt ngưỡng -> WARNING
-const int           CLEAR_CYCLES       = 5;     // 5 giây dưới 90% ngưỡng -> an toàn trở lại
+// ============== 2. HẰNG SỐ AN TOÀN, MẠNG & THAM SỐ NGƯỠNG ==============
+const char* const FW_VERSION          = "1.0.0";
+const char* const WIFI_AP_NAME        = "FireDetector-Setup";
+const char* const TOPIC_TELEMETRY     = "fire/" DEVICE_ID "/telemetry";
+const char* const TOPIC_EVENT         = "fire/" DEVICE_ID "/event";
+const char* const TOPIC_STATUS        = "fire/" DEVICE_ID "/status";
+const char* const LWT_OFFLINE_PAYLOAD = "{\"v\":1,\"online\":false}";
+
+const unsigned long SAMPLE_INTERVAL_MS  = 1000;   // Chu kỳ đọc cảm biến 1 giây
+const unsigned long MQ_WARMUP_MS        = 60000;  // 60s làm nóng MQ-2 / MQ-6 lúc mới cấp nguồn
+const unsigned long BTN_DEBOUNCE_MS     = 50;     // Chống dội nút nhấn 50 ms
+const unsigned long BTN_WIFI_HOLD_MS    = 5000;   // Giữ nút 5s ở trạng thái NORMAL -> mở AP cấu hình WiFi
+const unsigned long WIFI_RETRY_MS       = 10000;  // Thử nối lại WiFi mỗi 10s (non-blocking)
+const unsigned long MQTT_RECONNECT_MS   = 5000;   // Thử nối lại MQTT mỗi 5s (non-blocking)
+const unsigned long STATUS_HEARTBEAT_MS = 30000;  // Gửi nhịp tim status mỗi 30s
+const uint32_t      WDT_TIMEOUT_SEC     = 10;     // Watchdog phần cứng 10 giây
+const uint16_t      WIFI_CONNECT_TO_SEC = 5;      // Timeout kết nối WiFi lúc boot (< WDT 10s)
+const uint16_t      WIFI_PORTAL_TO_SEC  = 180;    // Tự đóng AP cấu hình sau 3 phút nếu không thao tác
+const uint16_t      MQTT_KEEPALIVE_SEC  = 30;     // MQTT keepalive 30s
+const uint16_t      MQTT_SOCK_TO_SEC    = 2;      // Socket timeout 2s (< WDT 10s để không bị reset)
+const int           WARN_CYCLES         = 3;      // 3 giây khói/gas vượt ngưỡng -> WARNING
+const int           CLEAR_CYCLES        = 5;      // 5 giây dưới 90% ngưỡng -> an toàn trở lại
 
 // Ngưỡng cấu hình (sẵn sàng đồng bộ qua MQTT retained topic fire/{id}/config ở Phase 4)
 int cfgFlameThreshold = 2500;
@@ -35,6 +54,10 @@ int cfgPumpHoldSec    = 5;   // Giữ bơm thêm 5s sau khi tắt lửa để d�
 // ============== 3. BIẾN TRẠNG THÁI TOÀN CỤC ==============
 enum SystemState { STATE_NORMAL = 0, STATE_WARNING, STATE_ALARM_GAS, STATE_ALARM_FIRE };
 enum PumpMode    { PUMP_OFF = 0, PUMP_AUTO, PUMP_MANUAL };
+
+WiFiManager  wm;
+WiFiClient   wifiClient;
+PubSubClient mqttClient(wifiClient);
 
 SystemState systemState = STATE_NORMAL;
 PumpMode    pumpMode    = PUMP_OFF;
@@ -54,14 +77,20 @@ int  autoPumpRunSec    = 0;
 unsigned long bootMs            = 0;
 unsigned long lastSampleMs      = 0;
 unsigned long lastTelemetryMs   = 0;
+unsigned long lastStatusMs      = 0;
+unsigned long lastWifiRetryMs   = 0;
+unsigned long lastMqttAttemptMs = 0;
 unsigned long manualPumpStartMs = 0;
 unsigned long manualPumpDurMs   = 0;
 
-bool          btnLastRaw  = true;
-bool          btnStable   = true;
-unsigned long btnChangeMs = 0;
+bool          wifiConnected       = false;
+bool          btnLastRaw          = true;
+bool          btnStable           = true;
+bool          btnLongPressHandled = false;
+unsigned long btnChangeMs         = 0;
+unsigned long btnPressedMs        = 0;
 
-// ============== 4. HÀM TIỆN ÍCH & XUẤT JSON (CHUẨN v:1) ==============
+// ============== 4. HÀM TIỆN ÍCH, WIFIMANAGER & PUBLISH MQTT ==============
 const char* stateToStr(SystemState s) {
   switch (s) {
     case STATE_WARNING:    return "WARNING";
@@ -83,6 +112,10 @@ void sendTelemetry(unsigned long now) {
            flameVal, smokeVal, gasVal, stateToStr(systemState),
            isPumpOn() ? "true" : "false", isAlarmOn() ? "true" : "false",
            mqWarmup ? "true" : "false", pumpLimitReached ? "true" : "false");
+
+  if (mqttClient.connected()) {
+    mqttClient.publish(TOPIC_TELEMETRY, buf, false);
+  }
   Serial.print("[TELEMETRY] ");
   Serial.println(buf);
 }
@@ -92,8 +125,95 @@ void sendEvent() {
   snprintf(buf, sizeof(buf),
            "{\"v\":1,\"system_state\":\"%s\",\"flame\":%d,\"smoke\":%d,\"gas\":%d,\"pump_on\":%s}",
            stateToStr(systemState), flameVal, smokeVal, gasVal, isPumpOn() ? "true" : "false");
+
+  if (mqttClient.connected()) {
+    mqttClient.publish(TOPIC_EVENT, buf, false);
+  }
   Serial.print("[EVENT] ");
   Serial.println(buf);
+}
+
+void sendStatusHeartbeat(unsigned long now) {
+  lastStatusMs = now;
+  char buf[128];
+  snprintf(buf, sizeof(buf),
+           "{\"v\":1,\"online\":true,\"fw\":\"%s\",\"rssi\":%d}",
+           FW_VERSION, (int)WiFi.RSSI());
+
+  if (mqttClient.connected()) {
+    mqttClient.publish(TOPIC_STATUS, buf, true); // Retained = true
+  }
+  Serial.print("[STATUS] ");
+  Serial.println(buf);
+}
+
+void openWifiConfigPortal() {
+  if (wm.getConfigPortalActive()) return;
+  Serial.print("[WIFI] Mo cong cau hinh AP (non-blocking): ");
+  Serial.println(WIFI_AP_NAME);
+  wm.startConfigPortal(WIFI_AP_NAME);
+}
+
+// Duy trì WiFiManager, WiFi STA & MQTT hoàn toàn non-blocking (không chặn vòng an toàn 1s)
+void maintainNetwork(unsigned long now) {
+  wm.process();
+
+  // Khi cổng cấu hình AP đang mở, nhường WiFi cho người dùng cấu hình (vòng báo cháy vẫn chạy bình thường)
+  if (wm.getConfigPortalActive()) {
+    return;
+  }
+
+  if (WiFi.status() != WL_CONNECTED) {
+    if (wifiConnected) {
+      wifiConnected = false;
+      Serial.println("[WIFI] Mat ket noi WiFi (vong an toan cuc bo van hoat dong)");
+    }
+    if (now - lastWifiRetryMs >= WIFI_RETRY_MS) {
+      lastWifiRetryMs = now;
+      WiFi.reconnect();
+    }
+    return;
+  }
+
+  if (!wifiConnected) {
+    wifiConnected = true;
+    Serial.print("[WIFI] Da ket noi! IP: ");
+    Serial.println(WiFi.localIP().toString().c_str());
+  }
+
+  if (!mqttClient.connected()) {
+    if (lastMqttAttemptMs == 0 || (now - lastMqttAttemptMs) >= MQTT_RECONNECT_MS) {
+      lastMqttAttemptMs = now;
+      esp_task_wdt_reset();
+
+      // cleanSession = true, LWT retained trên fire/{id}/status (QoS 1)
+      bool ok = mqttClient.connect(
+        DEVICE_ID,
+        MQTT_USER,
+        MQTT_PASS,
+        TOPIC_STATUS,
+        1,
+        true,
+        LWT_OFFLINE_PAYLOAD,
+        true
+      );
+
+      if (ok) {
+        Serial.println("[MQTT] Da ket noi Mosquitto broker");
+        sendStatusHeartbeat(now);
+        sendTelemetry(now);
+      } else {
+        Serial.print("[MQTT] Ket noi that bai, state=");
+        Serial.println(mqttClient.state());
+      }
+    }
+    return;
+  }
+
+  mqttClient.loop();
+  if ((now - lastStatusMs) >= STATUS_HEARTBEAT_MS) {
+    sendStatusHeartbeat(now);
+  }
 }
 
 // ============== 5. HÀM ĐỌC CẢM BIẾN & CẬP NHẬT TRẠNG THÁI AN TOÀN ==============
@@ -217,7 +337,7 @@ void checkSensorsAndSafety(unsigned long now) {
   }
 }
 
-// ============== 6. CẬP NHẬT ĐẦU RA GPIO, LỆNH TỪ XA & NÚT NHẤN TẮT CÒI ==============
+// ============== 6. CẬP NHẬT ĐẦU RA GPIO, LỆNH TỪ XA & NÚT NHẤN ==============
 void updateOutputs(unsigned long now) {
   // Tự ngắt bơm tay chính xác bằng millis() kể cả khi mất WiFi
   if (pumpMode == PUMP_MANUAL && (now - manualPumpStartMs) >= manualPumpDurMs) {
@@ -273,12 +393,23 @@ void checkSilenceButton(unsigned long now) {
   }
   if ((now - btnChangeMs) >= BTN_DEBOUNCE_MS && rawHigh != btnStable) {
     btnStable = rawHigh;
-    if (!btnStable && isAlarmOn()) {
-      alarmSilenced = true;
-      Serial.println("[BTN] Da nhan nut tat coi vat ly -> Tat coi Buzzer");
-      updateOutputs(now);
-      sendTelemetry(now);
+    if (!btnStable) {
+      btnPressedMs        = now;
+      btnLongPressHandled = false;
+      if (isAlarmOn()) {
+        alarmSilenced = true;
+        Serial.println("[BTN] Da nhan nut tat coi vat ly -> Tat coi Buzzer");
+        updateOutputs(now);
+        sendTelemetry(now);
+      }
     }
+  }
+
+  // Giữ nút 5 giây khi hệ thống ở trạng thái NORMAL -> mở lại cổng cấu hình WiFiManager
+  if (!btnStable && !btnLongPressHandled && systemState == STATE_NORMAL &&
+      (now - btnPressedMs) >= BTN_WIFI_HOLD_MS) {
+    btnLongPressHandled = true;
+    openWifiConfigPortal();
   }
 }
 
@@ -315,6 +446,27 @@ void setup() {
 #endif
   esp_task_wdt_add(NULL);
 
+  // Khởi tạo WiFiManager chế độ Non-Blocking (tự nối WiFi đã lưu hoặc mở AP FireDetector-Setup)
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  wm.setConfigPortalBlocking(false);
+  wm.setConnectTimeout(WIFI_CONNECT_TO_SEC);
+  wm.setConfigPortalTimeout(WIFI_PORTAL_TO_SEC);
+
+  esp_task_wdt_reset();
+  if (wm.autoConnect(WIFI_AP_NAME)) {
+    Serial.println("[WIFI] Da ket noi WiFi da luu trong Flash");
+  } else {
+    Serial.print("[WIFI] Chua co WiFi -> Dang mo AP cau hinh (non-blocking): ");
+    Serial.println(WIFI_AP_NAME);
+  }
+  esp_task_wdt_reset();
+
+  mqttClient.setServer(MQTT_HOST, MQTT_PORT);
+  mqttClient.setKeepAlive(MQTT_KEEPALIVE_SEC);
+  mqttClient.setSocketTimeout(MQTT_SOCK_TO_SEC);
+  mqttClient.setBufferSize(512);
+
   Serial.println("[BOOT] ESP32-DevKit Fire Controller khoi dong an toan (Pump OFF, mq_warmup=60s)");
 }
 
@@ -331,4 +483,5 @@ void loop() {
   }
 
   updateOutputs(now);
+  maintainNetwork(now);
 }

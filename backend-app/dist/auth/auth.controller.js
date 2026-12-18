@@ -14,23 +14,25 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Post } from '@nest
 import { AuthService } from './auth.service.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import { Public } from './decorators/public.decorator.js';
+import { RegisterFcmTokenDto, RevokeFcmTokenDto } from './dto/fcm-token.dto.js';
+import { LoginDto } from './dto/login.dto.js';
 let AuthController = class AuthController {
     authService;
     constructor(authService) {
         this.authService = authService;
     }
-    login(body) {
-        return this.authService.login(body?.username, body?.password);
+    login(dto) {
+        return this.authService.login(dto);
     }
     getMe(user) {
         return this.authService.getMe(user.userId);
     }
-    async registerFcmToken(user, body) {
-        await this.authService.registerFcmToken(user.userId, body?.token, body?.device_label);
+    async registerFcmToken(user, dto) {
+        await this.authService.registerFcmToken(user.userId, dto);
         return { ok: true };
     }
-    async revokeFcmToken(user, body) {
-        await this.authService.revokeFcmToken(user.userId, body?.token);
+    async revokeFcmToken(user, dto) {
+        await this.authService.revokeFcmToken(user.userId, dto);
     }
 };
 __decorate([
@@ -39,7 +41,7 @@ __decorate([
     HttpCode(HttpStatus.OK),
     __param(0, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object]),
+    __metadata("design:paramtypes", [LoginDto]),
     __metadata("design:returntype", void 0)
 ], AuthController.prototype, "login", null);
 __decorate([
@@ -55,7 +57,7 @@ __decorate([
     __param(0, CurrentUser()),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:paramtypes", [Object, RegisterFcmTokenDto]),
     __metadata("design:returntype", Promise)
 ], AuthController.prototype, "registerFcmToken", null);
 __decorate([
@@ -64,7 +66,7 @@ __decorate([
     __param(0, CurrentUser()),
     __param(1, Body()),
     __metadata("design:type", Function),
-    __metadata("design:paramtypes", [Object, Object]),
+    __metadata("design:paramtypes", [Object, RevokeFcmTokenDto]),
     __metadata("design:returntype", Promise)
 ], AuthController.prototype, "revokeFcmToken", null);
 AuthController = __decorate([

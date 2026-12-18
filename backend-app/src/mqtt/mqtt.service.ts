@@ -1,4 +1,5 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import mqtt, { type IClientPublishOptions, type MqttClient } from 'mqtt';
 import { MqttIngestService } from './mqtt-ingest.service.js';
 
@@ -8,18 +9,21 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
   private client: MqttClient | null = null;
   private connected = false;
 
-  constructor(private readonly ingestService: MqttIngestService) {}
+  constructor(
+    private readonly config: ConfigService,
+    private readonly ingestService: MqttIngestService,
+  ) {}
 
   onModuleInit(): void {
-    if (process.env.MQTT_DISABLED === 'true') {
+    if (this.config.get<string>('MQTT_DISABLED') === 'true') {
       this.logger.log('MQTT client disabled via MQTT_DISABLED=true');
       return;
     }
 
-    const brokerUrl = process.env.MQTT_BROKER_URL ?? 'mqtt://127.0.0.1:1883';
-    const username = process.env.MQTT_USERNAME ?? 'backend';
-    const password = process.env.MQTT_PASSWORD ?? 'backend_mqtt_pass';
-    const clientId = process.env.MQTT_CLIENT_ID ?? 'fire-backend-main';
+    const brokerUrl = this.config.get<string>('MQTT_BROKER_URL', 'mqtt://127.0.0.1:1883');
+    const username = this.config.get<string>('MQTT_USERNAME', 'backend');
+    const password = this.config.get<string>('MQTT_PASSWORD', 'backend_mqtt_pass');
+    const clientId = this.config.get<string>('MQTT_CLIENT_ID', 'fire-backend-main');
 
     this.client = mqtt.connect(brokerUrl, {
       clientId,
@@ -82,6 +86,7 @@ export class MqttService implements OnModuleInit, OnModuleDestroy {
     return this.connected;
   }
 
+  /** HÀM 1: Gửi bản tin MQTT tới broker (mặc định QoS 1) */
   publish(topic: string, payload: string, options?: IClientPublishOptions): Promise<void> {
     return new Promise((resolve, reject) => {
       if (!this.client || !this.connected) {

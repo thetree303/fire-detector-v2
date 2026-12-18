@@ -29,7 +29,16 @@ export interface StatusPayload {
     fw?: string;
     rssi?: number;
 }
+export interface CmdAckPayload {
+    v: 1;
+    command_id: number;
+    result: 'EXECUTED' | 'REJECTED';
+    reject_reason: string | null;
+    pump_on: boolean;
+    alarm_on: boolean;
+}
 export declare function parseFireTopic(topic: string): ParsedFireTopic | null;
 export declare function parseTelemetryPayload(raw: string): TelemetryPayload | null;
 export declare function parseEventPayload(raw: string): EventPayload | null;
 export declare function parseStatusPayload(raw: string): StatusPayload | null;
+export declare function parseCmdAckPayload(raw: string): CmdAckPayload | null;

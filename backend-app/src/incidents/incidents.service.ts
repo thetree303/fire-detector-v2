@@ -2,7 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, Repository } from 'typeorm';
 import { DeviceCommand } from '../devices/device-command.entity.js';
-import { IncidentStatus, IncidentType } from './enums/incident.enum.js';
+import type { ListIncidentsQueryDto } from './dto/list-incidents-query.dto.js';
 import { Incident } from './incident.entity.js';
 
 @Injectable()
@@ -12,35 +12,14 @@ export class IncidentsService {
     @InjectRepository(DeviceCommand) private readonly commandsRepo: Repository<DeviceCommand>,
   ) {}
 
-  async listIncidents(query: {
-    status?: string;
-    incident_type?: string;
-    page?: string;
-    page_size?: string;
-  }) {
-    const page = Math.max(1, Number.parseInt(query.page ?? '1', 10) || 1);
-    const pageSize = Math.min(100, Math.max(1, Number.parseInt(query.page_size ?? '20', 10) || 20));
+  /** HÀM 1: Liệt kê danh sách sự cố có lọc theo trạng thái/loại và phân trang */
+  async listIncidents(query: ListIncidentsQueryDto) {
+    const page = query.page ?? 1;
+    const pageSize = query.page_size ?? 20;
 
     const where: Partial<Pick<Incident, 'status' | 'incidentType'>> = {};
-    if (query.status) {
-      if (query.status !== IncidentStatus.OPEN && query.status !== IncidentStatus.CLOSED) {
-        throw new BadRequestException({
-          error: { code: 'INVALID_QUERY', message: 'status must be OPEN or CLOSED' },
-        });
-      }
-      where.status = query.status;
-    }
-    if (query.incident_type) {
-      if (
-        query.incident_type !== IncidentType.FIRE &&
-        query.incident_type !== IncidentType.GAS_LEAK
-      ) {
-        throw new BadRequestException({
-          error: { code: 'INVALID_QUERY', message: 'incident_type must be FIRE or GAS_LEAK' },
-        });
-      }
-      where.incidentType = query.incident_type;
-    }
+    if (query.status) where.status = query.status;
+    if (query.incident_type) where.incidentType = query.incident_type;
 
     const [items, total] = await this.incidentsRepo.findAndCount({
       where,
@@ -57,17 +36,20 @@ export class IncidentsService {
     };
   }
 
+  /** HÀM 2: Lấy chi tiết một sự cố kèm danh sách lệnh điều khiển phát sinh trong thời gian sự cố */
   async getIncidentDetail(rawId: string) {
     if (!/^\d+$/.test(rawId)) {
       throw new BadRequestException({
-        error: { code: 'INVALID_ID', message: 'incident_id must be a positive integer' },
+        code: 'INVALID_ID',
+        message: 'incident_id must be a positive integer',
       });
     }
 
     const incident = await this.incidentsRepo.findOneBy({ incidentId: rawId });
     if (!incident) {
       throw new NotFoundException({
-        error: { code: 'INCIDENT_NOT_FOUND', message: `Incident #${rawId} not found` },
+        code: 'INCIDENT_NOT_FOUND',
+        message: `Incident #${rawId} not found`,
       });
     }
 

@@ -1,18 +1,28 @@
 import { DataSource, Repository } from 'typeorm';
 import { IncidentStatus } from '../incidents/enums/incident.enum.js';
 import { Incident } from '../incidents/incident.entity.js';
+import { MqttService } from '../mqtt/mqtt.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import type { SystemState } from '../sensor-readings/enums/system-state.enum.js';
+import { DeviceConfig } from './device-config.entity.js';
 import { Device } from './device.entity.js';
+import type { CreateDeviceDto } from './dto/create-device.dto.js';
+import type { UpdateDeviceConfigDto } from './dto/update-device-config.dto.js';
 import { DeviceStatus } from './enums/device-status.enum.js';
+import { DeviceType } from './enums/device-type.enum.js';
 export declare class DevicesService {
     private readonly dataSource;
     private readonly devicesRepo;
+    private readonly configsRepo;
     private readonly incidentsRepo;
-    constructor(dataSource: DataSource, devicesRepo: Repository<Device>, incidentsRepo: Repository<Incident>);
+    private readonly mqttService;
+    private readonly notificationsService;
+    private readonly logger;
+    constructor(dataSource: DataSource, devicesRepo: Repository<Device>, configsRepo: Repository<DeviceConfig>, incidentsRepo: Repository<Incident>, mqttService: MqttService, notificationsService: NotificationsService);
     getSystemStatus(): Promise<{
         devices: {
             device_id: string;
-            device_type: import("./enums/device-type.enum.js").DeviceType;
+            device_type: DeviceType;
             device_name: string;
             zone_code: string;
             status: DeviceStatus;
@@ -44,4 +54,46 @@ export declare class DevicesService {
             closed_at: string | null;
         }[];
     }>;
+    getDeviceConfig(deviceId: string): Promise<{
+        device_id: string;
+        flame_trigger_level: number;
+        smoke_threshold: number;
+        gas_threshold: number;
+        confirm_cycles_n: number;
+        max_pump_duration_sec: number;
+        pump_hold_sec: number;
+        updated_at: string;
+    }>;
+    updateDeviceConfig(deviceId: string, dto: UpdateDeviceConfigDto): Promise<{
+        updated_at: string;
+        mqtt_published: boolean;
+        flame_trigger_level: number;
+        smoke_threshold: number;
+        gas_threshold: number;
+        confirm_cycles_n: number;
+        max_pump_duration_sec: number;
+        pump_hold_sec: number;
+        device_id: string;
+    }>;
+    listDevices(): Promise<{
+        items: {
+            device_id: string;
+            device_type: DeviceType;
+            device_name: string;
+            zone_code: string;
+            status: DeviceStatus;
+            last_seen_at: string | null;
+            created_at: string;
+        }[];
+    }>;
+    createDevice(dto: CreateDeviceDto): Promise<{
+        api_token?: string | undefined;
+        device_id: string;
+        device_type: DeviceType;
+        device_name: string;
+        zone_code: string;
+        status: DeviceStatus;
+    }>;
+    deleteDevice(deviceId: string): Promise<void>;
+    sweepOfflineDevices(): Promise<number>;
 }

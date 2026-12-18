@@ -1,22 +1,14 @@
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  NotFoundException,
-  type OnModuleDestroy,
-  type OnModuleInit,
-} from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Device } from '../devices/device.entity.js';
+import type { GetReadingsQueryDto } from './dto/get-readings-query.dto.js';
 import { SensorReading } from './sensor-reading.entity.js';
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
 @Injectable()
-export class SensorReadingsService implements OnModuleInit, OnModuleDestroy {
+export class SensorReadingsService {
   private readonly logger = new Logger(SensorReadingsService.name);
-  private timer: NodeJS.Timeout | null = null;
 
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
@@ -24,71 +16,29 @@ export class SensorReadingsService implements OnModuleInit, OnModuleDestroy {
     @InjectRepository(Device) private readonly devicesRepo: Repository<Device>,
   ) {}
 
-  onModuleInit(): void {
-    if (process.env.DISABLE_TIMERS === 'true') return;
-    this.timer = setInterval(() => {
-      void this.cleanupOldReadings().catch((err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.error(`Retention cleanup failed: ${msg}`);
-      });
-    }, ONE_DAY_MS);
-    this.timer.unref();
-  }
-
-  onModuleDestroy(): void {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
-    }
-  }
-
-  async getDeviceReadings(
-    deviceId: string,
-    query: { limit?: string; from?: string; to?: string },
-  ) {
+  /** HÀM 1: Truy vấn chuỗi dữ liệu cảm biến của thiết bị (sắp xếp tăng dần theo thời gian để vẽ biểu đồ) */
+  async getDeviceReadings(deviceId: string, query: GetReadingsQueryDto) {
     const exists = await this.devicesRepo.existsBy({ deviceId });
     if (!exists) {
       throw new NotFoundException({
-        error: { code: 'DEVICE_NOT_FOUND', message: `Device "${deviceId}" not found` },
+        code: 'DEVICE_NOT_FOUND',
+        message: `Device "${deviceId}" not found`,
       });
     }
 
-    let limit = 120;
-    if (query.limit !== undefined) {
-      const parsed = Number(query.limit);
-      if (!Number.isInteger(parsed) || parsed < 1) {
-        throw new BadRequestException({
-          error: { code: 'INVALID_QUERY', message: 'limit must be a positive integer' },
-        });
-      }
-      limit = Math.min(parsed, 500);
-    }
-
+    const limit = query.limit ?? 120;
     const qb = this.readingsRepo
       .createQueryBuilder('r')
       .where('r.device_id = :deviceId', { deviceId });
 
     if (query.from) {
-      const fromDate = new Date(query.from);
-      if (Number.isNaN(fromDate.getTime())) {
-        throw new BadRequestException({
-          error: { code: 'INVALID_QUERY', message: 'Invalid "from" ISO timestamp' },
-        });
-      }
-      qb.andWhere('r.recorded_at >= :fromDate', { fromDate });
+      qb.andWhere('r.recorded_at >= :fromDate', { fromDate: new Date(query.from) });
     }
-
     if (query.to) {
-      const toDate = new Date(query.to);
-      if (Number.isNaN(toDate.getTime())) {
-        throw new BadRequestException({
-          error: { code: 'INVALID_QUERY', message: 'Invalid "to" ISO timestamp' },
-        });
-      }
-      qb.andWhere('r.recorded_at <= :toDate', { toDate });
+      qb.andWhere('r.recorded_at <= :toDate', { toDate: new Date(query.to) });
     }
 
-    // Fetch latest `limit` rows descending, then reverse to ascending chronological order for charts
+    // Lấy `limit` điểm mới nhất rồi đảo ngược để trục thời gian trên biểu đồ đi từ trái sang phải
     const rows = await qb.orderBy('r.recorded_at', 'DESC').take(limit).getMany();
     rows.reverse();
 
@@ -109,10 +59,13 @@ export class SensorReadingsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** JOB ĐỊNH KỲ (3h sáng mỗi ngày): Xóa dữ liệu sensor_readings cũ hơn 30 ngày */
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async cleanupOldReadings(): Promise<number> {
     const result = (await this.dataSource.query(
       `DELETE FROM sensor_readings WHERE recorded_at < NOW() - INTERVAL '30 days' RETURNING reading_id`,
     )) as unknown[];
+
     const deleted = Array.isArray(result) ? result.length : 0;
     if (deleted > 0) {
       this.logger.log(`Retention cleanup removed ${deleted} sensor_readings older than 30 days`);

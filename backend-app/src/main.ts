@@ -1,11 +1,9 @@
-import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
+import { ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module.js';
-
-if (existsSync('.env')) {
-  process.loadEnvFile('.env');
-}
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
 function getLocalIp(): string {
   const nets = networkInterfaces();
@@ -21,9 +19,16 @@ function getLocalIp(): string {
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  const config = app.get(ConfigService);
+
   app.enableShutdownHooks();
 
-  const allowedOrigins = (process.env.CORS_ORIGINS ?? 'http://localhost:5173')
+  // Bật validate DTO tự động và filter chuẩn hóa JSON lỗi
+  app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
+  app.useGlobalFilters(new HttpExceptionFilter());
+
+  const allowedOrigins = config
+    .get<string>('CORS_ORIGINS', 'http://localhost:5173')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
@@ -33,7 +38,7 @@ async function bootstrap() {
     credentials: true,
   });
 
-  const port = Number(process.env.PORT ?? 8080);
+  const port = Number(config.get<string>('PORT', '8080'));
   await app.listen(port, '0.0.0.0');
 
   console.log(`Server HTTP: http://${getLocalIp()}:${port}`);

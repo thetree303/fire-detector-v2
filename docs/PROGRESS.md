@@ -9,9 +9,9 @@ _(Streamlined 4 Core Phases + Optional Phase 5 for IoT Course Project)_
 |   Phase     | Core Work Package                                                                            | Priority |       Status        |
 | :---------: | :------------------------------------------------------------------------------------------- | :------: | :-----------------: |
 | **Phase 1** | Single-file Local Safety Firmware on `ESP32-DevKit` (no WiFi/MQTT required)                  |  **P0**  | `[x]` Completed     |
-| **Phase 2** | Mosquitto, PostgreSQL (6 core tables), NestJS MQTT Ingest & ESP32 WiFi/MQTT connection       |  **P0**  | `[~]` Backend & DB done |
+| **Phase 2** | Mosquitto, PostgreSQL (6 core tables), NestJS MQTT Ingest & ESP32 WiFi/MQTT connection       |  **P0**  | `[x]` Completed     |
 | **Phase 3** | Direct FCM Web Push, HTTPS Tunnel & Core Monitoring React PWA (Complete MVP)                 |  **P0**  | `[x]` Completed     |
-| **Phase 4** | Remote Pump/Silence Control (`cmd/ack`), Remote Threshold Config & Admin Screens             |  **P1**  | `[ ]` Not started   |
+| **Phase 4** | Remote Pump/Silence Control (`cmd/ack`), Remote Threshold Config & Admin Screens             |  **P1**  | `[~]` Backend done  |
 | **Phase 5** | _(Optional)_ `ESP32-CAM` UART `START`/`STOP` & LAN HTTP Incident Photo Upload                |  **P2**  | `[ ]` Not started   |
 
 ---
@@ -38,12 +38,13 @@ _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/04_DATABASE_SCHEMA.md`, `docs
 
 - [x] **PostgreSQL Setup & Core Tables (TypeORM):** Create migrations & TypeORM entities for `users`, `fcm_tokens`, `devices`, `device_configs`, `sensor_readings`, `incidents`, and `device_commands` (including partial unique indexes `uq_one_open_incident_per_device` and `uq_one_pending_cmd_per_device`); seed initial `ADMIN` user and `dk-01` device.
 - [x] **Mosquitto Configuration & Docker Compose:** Set up `docker-compose.yml` (`postgres:17-alpine`, `eclipse-mosquitto:2`), `mosquitto.conf`, `acl_file` (`backend` + `fire/%u/...`), and `init-passwords.sh`.
-- [ ] **WiFi & MQTT on `ESP32-DevKit`:** Add non-blocking WiFi + `PubSubClient` (`clean_session = true`, LWT `{"v":1,"online":false}` retained on `fire/{id}/status`) publishing `telemetry`, `event`, and 30s `status` heartbeat without blocking the 1s safety loop.
+- [x] **WiFi & MQTT on `ESP32-DevKit`:** Add non-blocking WiFi + `PubSubClient` (`clean_session = true`, LWT `{"v":1,"online":false}` retained on `fire/{id}/status`) publishing `telemetry`, `event`, and 30s `status` heartbeat without blocking the 1s safety loop.
 - [x] **NestJS MQTT Ingest & `/api/health`:** Ingest `telemetry` → `sensor_readings` (`NOW()`), `event` → open/escalate/close `incidents`, `status` → `ONLINE`/`OFFLINE` (ignoring `retain == true` for `last_seen_at`), plus daily 30-day retention cleanup.
 
 > **Phase 2 Backend/Infra Implementation Files:**
 > - Infra: `docker-compose.yml`, `infra/mosquitto/config/mosquitto.conf`, `infra/mosquitto/config/acl_file`, `infra/mosquitto/init-passwords.sh`, `.gitignore`
 > - Backend (Feature-based NestJS modules): `backend-app/.env.example`, `backend-app/src/main.ts`, `backend-app/src/app.module.ts`, `backend-app/src/database/{database.module.ts,database-seed.service.ts,migrations/1765000000000-InitialSchema.ts}`, `backend-app/src/users/{users.module.ts,user.entity.ts,fcm-token.entity.ts,enums/user-role.enum.ts}`, `backend-app/src/devices/{devices.module.ts,device.entity.ts,device-config.entity.ts,device-command.entity.ts,enums/*.enum.ts}`, `backend-app/src/sensor-readings/{sensor-readings.module.ts,sensor-reading.entity.ts,sensor-readings.service.ts,enums/system-state.enum.ts}`, `backend-app/src/incidents/{incidents.module.ts,incident.entity.ts,enums/incident.enum.ts}`, `backend-app/src/mqtt/{mqtt.module.ts,mqtt.service.ts,mqtt-ingest.service.ts,interfaces/mqtt-payloads.interface.ts}`, `backend-app/src/health/{health.module.ts,health.controller.ts}`
+> - Firmware (Phase 2 Non-blocking `WiFiManager` + `PubSubClient` MQTT/LWT): `esp32-firmware/esp32-devkit/{platformio.ini,include/secrets.h.example,src/main.cpp,test/sim_phase1_tests.cpp}`
 > - Tests: `backend-app/src/mqtt/mqtt-payloads.spec.ts`, `backend-app/src/mqtt/mqtt-ingest.service.spec.ts`, `backend-app/src/health/health.controller.spec.ts`, `backend-app/test/app.e2e-spec.ts`
 
 ---
@@ -74,7 +75,12 @@ _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/05_BACKEND_API_AND_JOBS.md`, 
 _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`_
 
 - [ ] **MQTT `cmd` & `config` on `ESP32-DevKit`:** Handle `fire/{id}/cmd` (`PUMP_ON`, `PUMP_OFF`, `SILENCE_ALARM`) → reply `fire/{id}/cmd/ack`; handle retained `fire/{id}/config` → validate & persist in `Preferences`.
-- [ ] **Backend Command, Config & Admin APIs:** Implement `POST /api/devices/{id}/commands`, `GET /api/commands/{id}`, 2s `TIMEOUT` sweep (10s TTL), 30s `OFFLINE` sweep (90s threshold), `GET`/`PUT /api/devices/{id}/config`, and `ADMIN` `/api/devices` & `/api/users` CRUD.
+- [x] **Backend Command, Config & Admin APIs:** Implement `POST /api/devices/{id}/commands`, `GET /api/commands/{id}`, MQTT `cmd/ack` ingest, 2s `TIMEOUT` sweep (10s TTL), 30s `OFFLINE` sweep (90s threshold), `GET`/`PUT /api/devices/{id}/config` (retained MQTT), and `ADMIN` `/api/devices` & `/api/users` CRUD.
+
+> **Phase 4 Backend Implementation Files (`backend-app/`):**
+> - MQTT `cmd/ack` & LWT Offline Push: `backend-app/src/mqtt/{interfaces/mqtt-payloads.interface.ts,mqtt-ingest.service.ts,mqtt-ingest.service.spec.ts,mqtt.module.ts}`
+> - Commands, Config, Device CRUD & Timers: `backend-app/src/devices/{commands.service.ts,commands.controller.ts,commands.service.spec.ts,devices.service.ts,devices.controller.ts,devices.service.spec.ts,devices.module.ts}`
+> - Admin User Management: `backend-app/src/users/{users.service.ts,users.controller.ts,users.service.spec.ts,users.module.ts}`
 - [ ] **React PWA Control & Admin UI:** Add No-Optimistic-UI Pump/Silence controls, Threshold Config form, and `ADMIN` Device/User screens.
 
 ---

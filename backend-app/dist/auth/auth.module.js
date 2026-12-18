@@ -5,7 +5,9 @@ var __decorate = (this && this.__decorate) || function (decorators, target, key,
     return c > 3 && r && Object.defineProperty(target, key, r), r;
 };
 import { Module } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { JwtModule } from '@nestjs/jwt';
 import { UsersModule } from '../users/users.module.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
@@ -15,14 +17,26 @@ let AuthModule = class AuthModule {
 };
 AuthModule = __decorate([
     Module({
-        imports: [UsersModule],
+        imports: [
+            UsersModule,
+            JwtModule.registerAsync({
+                inject: [ConfigService],
+                useFactory: (config) => {
+                    const expiresIn = Number(config.get('JWT_ACCESS_EXPIRATION', '28800')) || 28800;
+                    return {
+                        secret: config.get('JWT_SECRET', 'dev-change-this-jwt-secret-min-32-chars-2026'),
+                        signOptions: { expiresIn },
+                    };
+                },
+            }),
+        ],
         controllers: [AuthController],
         providers: [
             AuthService,
             { provide: APP_GUARD, useClass: JwtAuthGuard },
             { provide: APP_GUARD, useClass: RolesGuard },
         ],
-        exports: [AuthService],
+        exports: [AuthService, JwtModule],
     })
 ], AuthModule);
 export { AuthModule };
