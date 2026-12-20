@@ -11,7 +11,7 @@ _(Streamlined 4 Core Phases + Optional Phase 5 for IoT Course Project)_
 | **Phase 1** | Single-file Local Safety Firmware on `ESP32-DevKit` (no WiFi/MQTT required)                  |  **P0**  | `[x]` Completed     |
 | **Phase 2** | Mosquitto, PostgreSQL (6 core tables), NestJS MQTT Ingest & ESP32 WiFi/MQTT connection       |  **P0**  | `[x]` Completed     |
 | **Phase 3** | Direct FCM Web Push, HTTPS Tunnel & Core Monitoring React PWA (Complete MVP)                 |  **P0**  | `[x]` Completed     |
-| **Phase 4** | Remote Pump/Silence Control (`cmd/ack`), Remote Threshold Config & Admin Screens             |  **P1**  | `[~]` Backend done  |
+| **Phase 4** | Remote Pump/Silence Control (`cmd/ack`), Remote Threshold Config & Admin Screens             |  **P1**  | `[x]` Completed     |
 | **Phase 5** | _(Optional)_ `ESP32-CAM` UART `START`/`STOP` & LAN HTTP Incident Photo Upload                |  **P2**  | `[ ]` Not started   |
 
 ---
@@ -74,14 +74,23 @@ _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/05_BACKEND_API_AND_JOBS.md`, 
 
 _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`_
 
-- [ ] **MQTT `cmd` & `config` on `ESP32-DevKit`:** Handle `fire/{id}/cmd` (`PUMP_ON`, `PUMP_OFF`, `SILENCE_ALARM`) → reply `fire/{id}/cmd/ack`; handle retained `fire/{id}/config` → validate & persist in `Preferences`.
+- [x] **MQTT `cmd` & `config` on `ESP32-DevKit`:** Handle `fire/{id}/cmd` (`PUMP_ON`, `PUMP_OFF`, `SILENCE_ALARM`) → reply `fire/{id}/cmd/ack`; handle retained `fire/{id}/config` → validate & persist in `Preferences`.
+
+> **Phase 4 ESP32 Firmware Implementation Files (`esp32-firmware/esp32-devkit/`):**
+> - Firmware (`Preferences` NVS, strict JSON parser, MQTT `cmd`/`cmd/ack` & retained `config`): `esp32-firmware/esp32-devkit/src/main.cpp`
+> - Host simulation tests (Phase 1 + Phase 2 + Phase 4): `esp32-firmware/esp32-devkit/test/sim_phase1_tests.cpp`
 - [x] **Backend Command, Config & Admin APIs:** Implement `POST /api/devices/{id}/commands`, `GET /api/commands/{id}`, MQTT `cmd/ack` ingest, 2s `TIMEOUT` sweep (10s TTL), 30s `OFFLINE` sweep (90s threshold), `GET`/`PUT /api/devices/{id}/config` (retained MQTT), and `ADMIN` `/api/devices` & `/api/users` CRUD.
 
 > **Phase 4 Backend Implementation Files (`backend-app/`):**
 > - MQTT `cmd/ack` & LWT Offline Push: `backend-app/src/mqtt/{interfaces/mqtt-payloads.interface.ts,mqtt-ingest.service.ts,mqtt-ingest.service.spec.ts,mqtt.module.ts}`
 > - Commands, Config, Device CRUD & Timers: `backend-app/src/devices/{commands.service.ts,commands.controller.ts,commands.service.spec.ts,devices.service.ts,devices.controller.ts,devices.service.spec.ts,devices.module.ts}`
 > - Admin User Management: `backend-app/src/users/{users.service.ts,users.controller.ts,users.service.spec.ts,users.module.ts}`
-- [ ] **React PWA Control & Admin UI:** Add No-Optimistic-UI Pump/Silence controls, Threshold Config form, and `ADMIN` Device/User screens.
+- [x] **React PWA Control & Admin UI:** Add No-Optimistic-UI Pump/Silence controls, Threshold Config form, and `ADMIN` Device/User screens.
+
+> **Phase 4 Frontend Implementation Files (`frontend-app/`):**
+> - API & Context: `frontend-app/src/api/fireApi.ts`, `frontend-app/src/context/StatusContext.tsx`
+> - Remote Control (No-Optimistic-UI): `frontend-app/src/components/RemoteControlPanel.tsx`, `frontend-app/src/pages/DashboardPage.tsx`
+> - Admin Routing & Screens: `frontend-app/src/App.tsx`, `frontend-app/src/components/Sidebar.tsx`, `frontend-app/src/pages/DevicesPage.tsx`, `frontend-app/src/pages/UsersPage.tsx`
 
 ---
 

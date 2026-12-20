@@ -25,22 +25,28 @@ export function StatusProvider({ children }: { children: ReactNode }) {
   const [loadedOnce, setLoadedOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const selectControllerId = useCallback(
+    (devices: DeviceStatusItem[], prev: string | null): string | null => {
+      const controllers = devices.filter((d) => d.device_type === 'CONTROLLER');
+      if (prev && controllers.some((d) => d.device_id === prev)) return prev;
+      return controllers[0]?.device_id ?? null;
+    },
+    [],
+  );
+
   const refreshStatus = useCallback(async () => {
     if (!user) return;
     try {
       const data = await fireApi.getStatus();
       setRawStatus(data);
       setError(null);
-      setSelectedDeviceId((prev) => {
-        if (prev && data.devices.some((d) => d.device_id === prev)) return prev;
-        return data.devices[0]?.device_id ?? null;
-      });
+      setSelectedDeviceId((prev) => selectControllerId(data.devices, prev));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Không thể tải trạng thái hệ thống');
     } finally {
       setLoadedOnce(true);
     }
-  }, [user]);
+  }, [user, selectControllerId]);
 
   useEffect(() => {
     if (!user) return;
@@ -52,10 +58,7 @@ export function StatusProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setRawStatus(data);
         setError(null);
-        setSelectedDeviceId((prev) => {
-          if (prev && data.devices.some((d) => d.device_id === prev)) return prev;
-          return data.devices[0]?.device_id ?? null;
-        });
+        setSelectedDeviceId((prev) => selectControllerId(data.devices, prev));
       } catch (err) {
         if (cancelled) return;
         setError(err instanceof Error ? err.message : 'Không thể tải trạng thái hệ thống');
@@ -70,12 +73,15 @@ export function StatusProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [user]);
+  }, [user, selectControllerId]);
 
   const status = user ? rawStatus : null;
+  const controllerDevices = status?.devices.filter((d) => d.device_type === 'CONTROLLER') ?? [];
   const effectiveSelectedId = user ? selectedDeviceId : null;
   const selectedDevice =
-    status?.devices.find((d) => d.device_id === effectiveSelectedId) ?? status?.devices[0] ?? null;
+    controllerDevices.find((d) => d.device_id === effectiveSelectedId) ??
+    controllerDevices[0] ??
+    null;
 
   return (
     <StatusContext.Provider

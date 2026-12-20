@@ -1,9 +1,12 @@
 #include <Arduino.h>
+#include <Preferences.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
 #include <WiFiManager.h>
 #include <esp_idf_version.h>
 #include <esp_task_wdt.h>
+#include <limits.h>
+#include <stdint.h>
 #include "secrets.h"
 
 // ============== 1. CẤU HÌNH CHÂN GPIO (CHỈ DÙNG ADC1 CHO CẢM BIẾN) ==============
@@ -26,7 +29,11 @@ const char* const WIFI_AP_NAME        = "FireDetector-Setup";
 const char* const TOPIC_TELEMETRY     = "fire/" DEVICE_ID "/telemetry";
 const char* const TOPIC_EVENT         = "fire/" DEVICE_ID "/event";
 const char* const TOPIC_STATUS        = "fire/" DEVICE_ID "/status";
+const char* const TOPIC_CMD           = "fire/" DEVICE_ID "/cmd";
+const char* const TOPIC_CMD_ACK       = "fire/" DEVICE_ID "/cmd/ack";
+const char* const TOPIC_CONFIG        = "fire/" DEVICE_ID "/config";
 const char* const LWT_OFFLINE_PAYLOAD = "{\"v\":1,\"online\":false}";
+const char* const NVS_NAMESPACE       = "fire_cfg";
 
 const unsigned long SAMPLE_INTERVAL_MS  = 1000;   // Chu kỳ đọc cảm biến 1 giây
 const unsigned long MQ_WARMUP_MS        = 60000;  // 60s làm nóng MQ-2 / MQ-6 lúc mới cấp nguồn
@@ -43,18 +50,33 @@ const uint16_t      MQTT_SOCK_TO_SEC    = 2;      // Socket timeout 2s (< WDT 10
 const int           WARN_CYCLES         = 3;      // 3 giây khói/gas vượt ngưỡng -> WARNING
 const int           CLEAR_CYCLES        = 5;      // 5 giây dưới 90% ngưỡng -> an toàn trở lại
 
-// Ngưỡng cấu hình (sẵn sàng đồng bộ qua MQTT retained topic fire/{id}/config ở Phase 4)
-int cfgFlameThreshold = 2500;
-int cfgSmokeThreshold = 2000;
-int cfgGasThreshold   = 2200;
-int cfgConfirmCycles  = 5;   // 5 giây liên tiếp -> ALARM_FIRE / ALARM_GAS
-int cfgMaxPumpSec     = 60;  // Bơm tự động chạy tối đa 60s liên tục thì tự ngắt bảo vệ
-int cfgPumpHoldSec    = 5;   // Giữ bơm thêm 5s sau khi tắt lửa để dập tàn lửa
+// Giá trị mặc định & khoảng kiểm tra an toàn cho cấu hình (đồng bộ qua retained MQTT fire/{id}/config & NVS)
+const int DEFAULT_FLAME_THRESHOLD = 2500;
+const int DEFAULT_SMOKE_THRESHOLD = 2000;
+const int DEFAULT_GAS_THRESHOLD   = 2200;
+const int DEFAULT_CONFIRM_CYCLES  = 5;
+const int DEFAULT_MAX_PUMP_SEC    = 60;
+const int DEFAULT_PUMP_HOLD_SEC   = 5;
+
+const int MIN_FLAME_THRESHOLD = 500,  MAX_FLAME_THRESHOLD = 4000;
+const int MIN_SMOKE_THRESHOLD = 300,  MAX_SMOKE_THRESHOLD = 4000;
+const int MIN_GAS_THRESHOLD   = 300,  MAX_GAS_THRESHOLD   = 4000;
+const int MIN_CONFIRM_CYCLES  = 3,    MAX_CONFIRM_CYCLES  = 20;
+const int MIN_MAX_PUMP_SEC    = 5,    MAX_MAX_PUMP_SEC    = 300;
+const int MIN_PUMP_HOLD_SEC   = 0,    MAX_PUMP_HOLD_SEC   = 60;
+
+int cfgFlameThreshold = DEFAULT_FLAME_THRESHOLD;
+int cfgSmokeThreshold = DEFAULT_SMOKE_THRESHOLD;
+int cfgGasThreshold   = DEFAULT_GAS_THRESHOLD;
+int cfgConfirmCycles  = DEFAULT_CONFIRM_CYCLES; // 5 giây liên tiếp -> ALARM_FIRE / ALARM_GAS
+int cfgMaxPumpSec     = DEFAULT_MAX_PUMP_SEC;   // Bơm tự động chạy tối đa 60s liên tục thì tự ngắt bảo vệ
+int cfgPumpHoldSec    = DEFAULT_PUMP_HOLD_SEC;  // Giữ bơm thêm 5s sau khi tắt lửa để dập tàn lửa
 
 // ============== 3. BIẾN TRẠNG THÁI TOÀN CỤC ==============
 enum SystemState { STATE_NORMAL = 0, STATE_WARNING, STATE_ALARM_GAS, STATE_ALARM_FIRE };
 enum PumpMode    { PUMP_OFF = 0, PUMP_AUTO, PUMP_MANUAL };
 
+Preferences  prefs;
 WiFiManager  wm;
 WiFiClient   wifiClient;
 PubSubClient mqttClient(wifiClient);
@@ -147,6 +169,31 @@ void sendStatusHeartbeat(unsigned long now) {
   Serial.println(buf);
 }
 
+void sendCmdAck(int64_t commandId, const char* rejectReason) {
+  char buf[224];
+  if (rejectReason == nullptr) {
+    snprintf(buf, sizeof(buf),
+             "{\"v\":1,\"command_id\":%lld,\"result\":\"EXECUTED\",\"reject_reason\":null,"
+             "\"pump_on\":%s,\"alarm_on\":%s}",
+             (long long)commandId,
+             isPumpOn() ? "true" : "false",
+             isAlarmOn() ? "true" : "false");
+  } else {
+    snprintf(buf, sizeof(buf),
+             "{\"v\":1,\"command_id\":%lld,\"result\":\"REJECTED\",\"reject_reason\":\"%s\","
+             "\"pump_on\":%s,\"alarm_on\":%s}",
+             (long long)commandId, rejectReason,
+             isPumpOn() ? "true" : "false",
+             isAlarmOn() ? "true" : "false");
+  }
+
+  if (mqttClient.connected()) {
+    mqttClient.publish(TOPIC_CMD_ACK, buf, false);
+  }
+  Serial.print("[CMD_ACK] ");
+  Serial.println(buf);
+}
+
 void openWifiConfigPortal() {
   if (wm.getConfigPortalActive()) return;
   Serial.print("[WIFI] Mo cong cau hinh AP (non-blocking): ");
@@ -199,7 +246,14 @@ void maintainNetwork(unsigned long now) {
       );
 
       if (ok) {
-        Serial.println("[MQTT] Da ket noi Mosquitto broker");
+        const bool subCmd = mqttClient.subscribe(TOPIC_CMD, 1);
+        const bool subCfg = mqttClient.subscribe(TOPIC_CONFIG, 1);
+        if (!subCmd || !subCfg) {
+          Serial.println("[MQTT] Subscribe cmd/config that bai -> Ngat ket noi de thu lai");
+          mqttClient.disconnect();
+          return;
+        }
+        Serial.println("[MQTT] Da ket noi Mosquitto broker & subscribe cmd/config");
         sendStatusHeartbeat(now);
         sendTelemetry(now);
       } else {
@@ -364,8 +418,15 @@ const char* executeRemoteCommand(const char* cmdType, int durationSec, unsigned 
     if (durationSec < 1 || durationSec > 60)       rejectReason = "INVALID";
     else if (systemState == STATE_ALARM_GAS)       rejectReason = "GAS_HAZARD";
     else if (pumpLimitReached)                     rejectReason = "PUMP_LIMIT";
-    else if (systemState == STATE_ALARM_FIRE)      { manualPumpStopped = false; pumpMode = PUMP_AUTO; }
-    else {
+    else if (systemState == STATE_ALARM_FIRE) {
+      if (autoPumpRunSec >= cfgMaxPumpSec) {
+        pumpLimitReached = true;
+        rejectReason     = "PUMP_LIMIT";
+      } else {
+        manualPumpStopped = false;
+        pumpMode          = PUMP_AUTO;
+      }
+    } else {
       pumpMode          = PUMP_MANUAL;
       manualPumpStartMs = now;
       manualPumpDurMs   = (unsigned long)durationSec * 1000UL;
@@ -383,6 +444,430 @@ const char* executeRemoteCommand(const char* cmdType, int durationSec, unsigned 
   updateOutputs(now);
   if (isPumpOn() != prevPump || isAlarmOn() != prevAlarm) sendTelemetry(now);
   return rejectReason; // nullptr = EXECUTED
+}
+
+// ============== 6B. LƯU TRỮ NVS (PREFERENCES), PARSER JSON & MQTT CALLBACK ==============
+bool isInRange(int val, int minVal, int maxVal) {
+  return val >= minVal && val <= maxVal;
+}
+
+bool isValidConfig(int flame, int smoke, int gas, int confirm, int maxPump, int pumpHold) {
+  return isInRange(flame,   MIN_FLAME_THRESHOLD, MAX_FLAME_THRESHOLD) &&
+         isInRange(smoke,   MIN_SMOKE_THRESHOLD, MAX_SMOKE_THRESHOLD) &&
+         isInRange(gas,     MIN_GAS_THRESHOLD,   MAX_GAS_THRESHOLD) &&
+         isInRange(confirm, MIN_CONFIRM_CYCLES,  MAX_CONFIRM_CYCLES) &&
+         isInRange(maxPump, MIN_MAX_PUMP_SEC,    MAX_MAX_PUMP_SEC) &&
+         isInRange(pumpHold, MIN_PUMP_HOLD_SEC,  MAX_PUMP_HOLD_SEC);
+}
+
+void loadConfigFromNvs() {
+  // Luôn khởi tạo từ mặc định an toàn (KHÔNG BAO GIỜ khôi phục trạng thái pump_on từ NVS)
+  cfgFlameThreshold = DEFAULT_FLAME_THRESHOLD;
+  cfgSmokeThreshold = DEFAULT_SMOKE_THRESHOLD;
+  cfgGasThreshold   = DEFAULT_GAS_THRESHOLD;
+  cfgConfirmCycles  = DEFAULT_CONFIRM_CYCLES;
+  cfgMaxPumpSec     = DEFAULT_MAX_PUMP_SEC;
+  cfgPumpHoldSec    = DEFAULT_PUMP_HOLD_SEC;
+
+  if (!prefs.begin(NVS_NAMESPACE, true)) {
+    Serial.println("[CFG] Chua co cau hinh NVS -> Dung gia tri mac dinh");
+    return;
+  }
+
+  const int flame   = prefs.getInt("flame_thr", DEFAULT_FLAME_THRESHOLD);
+  const int smoke   = prefs.getInt("smoke_thr", DEFAULT_SMOKE_THRESHOLD);
+  const int gas     = prefs.getInt("gas_thr",   DEFAULT_GAS_THRESHOLD);
+  const int confirm = prefs.getInt("confirm_n", DEFAULT_CONFIRM_CYCLES);
+  const int maxPump = prefs.getInt("max_pump",  DEFAULT_MAX_PUMP_SEC);
+  const int hold    = prefs.getInt("pump_hold", DEFAULT_PUMP_HOLD_SEC);
+  prefs.end();
+
+  if (isInRange(flame,   MIN_FLAME_THRESHOLD, MAX_FLAME_THRESHOLD)) cfgFlameThreshold = flame;
+  if (isInRange(smoke,   MIN_SMOKE_THRESHOLD, MAX_SMOKE_THRESHOLD)) cfgSmokeThreshold = smoke;
+  if (isInRange(gas,     MIN_GAS_THRESHOLD,   MAX_GAS_THRESHOLD))   cfgGasThreshold   = gas;
+  if (isInRange(confirm, MIN_CONFIRM_CYCLES,  MAX_CONFIRM_CYCLES))  cfgConfirmCycles  = confirm;
+  if (isInRange(maxPump, MIN_MAX_PUMP_SEC,    MAX_MAX_PUMP_SEC))    cfgMaxPumpSec     = maxPump;
+  if (isInRange(hold,    MIN_PUMP_HOLD_SEC,   MAX_PUMP_HOLD_SEC))   cfgPumpHoldSec    = hold;
+
+  char logBuf[192];
+  snprintf(logBuf, sizeof(logBuf),
+           "[CFG] Nap tu NVS: flame=%d smoke=%d gas=%d confirm=%d maxPump=%d hold=%d",
+           cfgFlameThreshold, cfgSmokeThreshold, cfgGasThreshold,
+           cfgConfirmCycles, cfgMaxPumpSec, cfgPumpHoldSec);
+  Serial.println(logBuf);
+}
+
+bool saveConfigToNvs() {
+  if (!prefs.begin(NVS_NAMESPACE, false)) {
+    Serial.println("[CFG] Loi mo NVS de luu cau hinh");
+    return false;
+  }
+  prefs.putInt("flame_thr", cfgFlameThreshold);
+  prefs.putInt("smoke_thr", cfgSmokeThreshold);
+  prefs.putInt("gas_thr",   cfgGasThreshold);
+  prefs.putInt("confirm_n", cfgConfirmCycles);
+  prefs.putInt("max_pump",  cfgMaxPumpSec);
+  prefs.putInt("pump_hold", cfgPumpHoldSec);
+  prefs.end();
+  return true;
+}
+
+void skipWs(const char*& p) {
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+}
+
+bool isJsonDelimiter(char c) {
+  return c == '\0' || c == ',' || c == '}' || c == ']' ||
+         c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+bool isHexDigit(char c) {
+  return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+}
+
+// Parse chuỗi JSON nghiêm ngặt; nếu trả về false thì con trỏ p giữ nguyên vị trí ban đầu
+bool parseJsonString(const char*& p, char* out, size_t outSize) {
+  if (out != nullptr && outSize == 0) return false;
+  const char* cur = p;
+  if (*cur != '"') return false;
+  cur++;
+
+  size_t len = 0;
+  while (*cur != '\0' && *cur != '"') {
+    if ((unsigned char)*cur < 0x20) return false;
+    char ch = *cur++;
+    if (ch == '\\') {
+      const char esc = *cur++;
+      switch (esc) {
+        case '"':  ch = '"';  break;
+        case '\\': ch = '\\'; break;
+        case '/':  ch = '/';  break;
+        case 'b':  ch = '\b'; break;
+        case 'f':  ch = '\f'; break;
+        case 'n':  ch = '\n'; break;
+        case 'r':  ch = '\r'; break;
+        case 't':  ch = '\t'; break;
+        case 'u':
+          for (int i = 0; i < 4; i++) {
+            if (!isHexDigit(cur[i])) return false;
+          }
+          cur += 4;
+          if (out != nullptr) return false;
+          continue;
+        default:
+          return false;
+      }
+    }
+    if (out != nullptr) {
+      if (len + 1 >= outSize) return false;
+      out[len++] = ch;
+    }
+  }
+
+  if (*cur != '"') return false;
+  cur++;
+  if (out != nullptr) out[len] = '\0';
+  p = cur;
+  return true;
+}
+
+// Parse số nguyên 64-bit nghiêm ngặt (từ chối số thực, số mũ, tràn số); thất bại không dịch p
+bool parseJsonStrictInt64(const char*& p, int64_t& out) {
+  const char* cur = p;
+  bool neg = false;
+  if (*cur == '-') {
+    neg = true;
+    cur++;
+  }
+  if (*cur < '0' || *cur > '9') return false;
+  if (*cur == '0' && cur[1] >= '0' && cur[1] <= '9') return false;
+
+  const uint64_t limit = neg ? ((uint64_t)INT64_MAX + 1ULL) : (uint64_t)INT64_MAX;
+  uint64_t acc = 0;
+  while (*cur >= '0' && *cur <= '9') {
+    const uint64_t d = (uint64_t)(*cur - '0');
+    if (acc > (limit - d) / 10ULL) return false;
+    acc = acc * 10ULL + d;
+    cur++;
+  }
+  if (!isJsonDelimiter(*cur)) return false;
+
+  out = neg
+    ? (acc == ((uint64_t)INT64_MAX + 1ULL) ? INT64_MIN : -(int64_t)acc)
+    : (int64_t)acc;
+  p = cur;
+  return true;
+}
+
+bool skipJsonNumber(const char*& p) {
+  const char* cur = p;
+  if (*cur == '-') cur++;
+  if (*cur < '0' || *cur > '9') return false;
+  if (*cur == '0') {
+    cur++;
+    if (*cur >= '0' && *cur <= '9') return false;
+  } else {
+    while (*cur >= '0' && *cur <= '9') cur++;
+  }
+  if (*cur == '.') {
+    cur++;
+    if (*cur < '0' || *cur > '9') return false;
+    while (*cur >= '0' && *cur <= '9') cur++;
+  }
+  if (*cur == 'e' || *cur == 'E') {
+    cur++;
+    if (*cur == '+' || *cur == '-') cur++;
+    if (*cur < '0' || *cur > '9') return false;
+    while (*cur >= '0' && *cur <= '9') cur++;
+  }
+  if (!isJsonDelimiter(*cur)) return false;
+  p = cur;
+  return true;
+}
+
+bool skipJsonValue(const char*& p, int depth) {
+  if (depth > 8) return false;
+  skipWs(p);
+  if (*p == '"') return parseJsonString(p, nullptr, 0);
+  if (*p == '{') {
+    p++;
+    skipWs(p);
+    if (*p == '}') { p++; return true; }
+    while (true) {
+      if (!parseJsonString(p, nullptr, 0)) return false;
+      skipWs(p);
+      if (*p != ':') return false;
+      p++;
+      if (!skipJsonValue(p, depth + 1)) return false;
+      skipWs(p);
+      if (*p == ',') { p++; skipWs(p); continue; }
+      if (*p == '}') { p++; return true; }
+      return false;
+    }
+  }
+  if (*p == '[') {
+    p++;
+    skipWs(p);
+    if (*p == ']') { p++; return true; }
+    while (true) {
+      if (!skipJsonValue(p, depth + 1)) return false;
+      skipWs(p);
+      if (*p == ',') { p++; continue; }
+      if (*p == ']') { p++; return true; }
+      return false;
+    }
+  }
+  if (strncmp(p, "true", 4) == 0 && isJsonDelimiter(p[4]))  { p += 4; return true; }
+  if (strncmp(p, "false", 5) == 0 && isJsonDelimiter(p[5])) { p += 5; return true; }
+  if (strncmp(p, "null", 4) == 0 && isJsonDelimiter(p[4]))  { p += 4; return true; }
+  if (*p == '-' || (*p >= '0' && *p <= '9')) return skipJsonNumber(p);
+  return false;
+}
+
+bool parseJsonObject(const char* raw, bool (*onField)(const char* key, const char*& p, void* ctx), void* ctx) {
+  if (raw == nullptr) return false;
+  const char* p = raw;
+  skipWs(p);
+  if (*p != '{') return false;
+  p++;
+  skipWs(p);
+  if (*p == '}') {
+    p++;
+    skipWs(p);
+    return (*p == '\0');
+  }
+  while (true) {
+    char key[64];
+    if (!parseJsonString(p, key, sizeof(key))) return false;
+    skipWs(p);
+    if (*p != ':') return false;
+    p++;
+    skipWs(p);
+    if (!onField(key, p, ctx)) return false;
+    skipWs(p);
+    if (*p == ',') { p++; skipWs(p); continue; }
+    if (*p == '}') { p++; break; }
+    return false;
+  }
+  skipWs(p);
+  return (*p == '\0');
+}
+
+struct ParsedCommand {
+  bool    vPresent    = false;
+  bool    vValid      = false;
+  bool    idPresent   = false;
+  bool    idValid     = false;
+  int64_t commandId   = 0;
+  bool    typePresent = false;
+  bool    typeValid   = false;
+  char    commandType[32] = {0};
+  bool    durPresent  = false;
+  bool    durValid    = false;
+  int64_t durationVal = 0;
+};
+
+bool onCommandField(const char* key, const char*& p, void* ctx) {
+  ParsedCommand* c = (ParsedCommand*)ctx;
+  int64_t val = 0;
+  if (strcmp(key, "v") == 0) {
+    c->vPresent = true;
+    if (parseJsonStrictInt64(p, val)) { c->vValid = (val == 1); return true; }
+    c->vValid = false;
+    return skipJsonValue(p, 0);
+  }
+  if (strcmp(key, "command_id") == 0) {
+    c->idPresent = true;
+    if (parseJsonStrictInt64(p, val)) { c->idValid = (val >= 1); c->commandId = val; return true; }
+    c->idValid = false;
+    return skipJsonValue(p, 0);
+  }
+  if (strcmp(key, "command_type") == 0) {
+    c->typePresent = true;
+    if (parseJsonString(p, c->commandType, sizeof(c->commandType))) { c->typeValid = true; return true; }
+    c->typeValid = false;
+    return skipJsonValue(p, 0);
+  }
+  if (strcmp(key, "duration_sec") == 0) {
+    c->durPresent = true;
+    if (parseJsonStrictInt64(p, val)) { c->durValid = true; c->durationVal = val; return true; }
+    c->durValid = false;
+    return skipJsonValue(p, 0);
+  }
+  return skipJsonValue(p, 0);
+}
+
+void handleCommandMessage(const char* payload, unsigned long now) {
+  ParsedCommand cmd;
+  if (!parseJsonObject(payload, onCommandField, &cmd)) {
+    Serial.println("[CMD] Bo qua ban tin JSON khong hop le");
+    return;
+  }
+  if (!cmd.vPresent || !cmd.vValid || !cmd.idPresent || !cmd.idValid) {
+    Serial.println("[CMD] Bo qua lenh thieu v=1 hoac command_id hop le");
+    return;
+  }
+  if (!cmd.typePresent || !cmd.typeValid) {
+    sendCmdAck(cmd.commandId, "INVALID");
+    return;
+  }
+
+  int durationArg = 0;
+  if (strcmp(cmd.commandType, "PUMP_ON") == 0) {
+    if (!cmd.durPresent || !cmd.durValid || cmd.durationVal < 1 || cmd.durationVal > 60) {
+      sendCmdAck(cmd.commandId, "INVALID");
+      return;
+    }
+    durationArg = (int)cmd.durationVal;
+  }
+
+  const char* rejectReason = executeRemoteCommand(cmd.commandType, durationArg, now);
+  sendCmdAck(cmd.commandId, rejectReason);
+}
+
+struct ParsedConfig {
+  bool typeError  = false;
+  bool hasV       = false; int v       = 0;
+  bool hasFlame   = false; int flame   = 0;
+  bool hasSmoke   = false; int smoke   = 0;
+  bool hasGas     = false; int gas     = 0;
+  bool hasConfirm = false; int confirm = 0;
+  bool hasMaxPump = false; int maxPump = 0;
+  bool hasHold    = false; int hold    = 0;
+};
+
+bool parseConfigIntField(const char*& p, bool& present, int& outVal, bool& typeError) {
+  int64_t val = 0;
+  present = true;
+  if (parseJsonStrictInt64(p, val) && val >= INT_MIN && val <= INT_MAX) {
+    outVal = (int)val;
+    return true;
+  }
+  typeError = true;
+  return skipJsonValue(p, 0);
+}
+
+bool onConfigField(const char* key, const char*& p, void* ctx) {
+  ParsedConfig* c = (ParsedConfig*)ctx;
+  if (strcmp(key, "v") == 0)                     return parseConfigIntField(p, c->hasV,       c->v,       c->typeError);
+  if (strcmp(key, "flame_trigger_level") == 0)   return parseConfigIntField(p, c->hasFlame,   c->flame,   c->typeError);
+  if (strcmp(key, "smoke_threshold") == 0)       return parseConfigIntField(p, c->hasSmoke,   c->smoke,   c->typeError);
+  if (strcmp(key, "gas_threshold") == 0)         return parseConfigIntField(p, c->hasGas,     c->gas,     c->typeError);
+  if (strcmp(key, "confirm_cycles_n") == 0)      return parseConfigIntField(p, c->hasConfirm, c->confirm, c->typeError);
+  if (strcmp(key, "max_pump_duration_sec") == 0) return parseConfigIntField(p, c->hasMaxPump, c->maxPump, c->typeError);
+  if (strcmp(key, "pump_hold_sec") == 0)         return parseConfigIntField(p, c->hasHold,    c->hold,    c->typeError);
+  return skipJsonValue(p, 0);
+}
+
+void handleConfigMessage(const char* payload) {
+  ParsedConfig cfg;
+  if (!parseJsonObject(payload, onConfigField, &cfg) ||
+      cfg.typeError || !cfg.hasV || cfg.v != 1 ||
+      !cfg.hasFlame || !cfg.hasSmoke || !cfg.hasGas ||
+      !cfg.hasConfirm || !cfg.hasMaxPump || !cfg.hasHold ||
+      !isValidConfig(cfg.flame, cfg.smoke, cfg.gas, cfg.confirm, cfg.maxPump, cfg.hold)) {
+    Serial.println("[CFG] Bo qua cau hinh MQTT khong hop le hoac ngoai nguong an toan");
+    return;
+  }
+
+  const bool changed =
+    cfg.flame   != cfgFlameThreshold ||
+    cfg.smoke   != cfgSmokeThreshold ||
+    cfg.gas     != cfgGasThreshold ||
+    cfg.confirm != cfgConfirmCycles ||
+    cfg.maxPump != cfgMaxPumpSec ||
+    cfg.hold    != cfgPumpHoldSec;
+
+  if (!changed) {
+    Serial.println("[CFG] Cau hinh MQTT khop NVS hien tai (bo qua ghi flash)");
+    return;
+  }
+
+  cfgFlameThreshold = cfg.flame;
+  cfgSmokeThreshold = cfg.smoke;
+  cfgGasThreshold   = cfg.gas;
+  cfgConfirmCycles  = cfg.confirm;
+  cfgMaxPumpSec     = cfg.maxPump;
+  cfgPumpHoldSec    = cfg.hold;
+
+  const bool saved = saveConfigToNvs();
+  char logBuf[224];
+  snprintf(logBuf, sizeof(logBuf),
+           "[CFG] Cap nhat%s: flame=%d smoke=%d gas=%d confirm=%d maxPump=%d hold=%d",
+           saved ? " & luu NVS" : " (RAM only)",
+           cfgFlameThreshold, cfgSmokeThreshold, cfgGasThreshold,
+           cfgConfirmCycles, cfgMaxPumpSec, cfgPumpHoldSec);
+  Serial.println(logBuf);
+}
+
+void onMqttMessage(char* topic, uint8_t* payload, unsigned int length) {
+  if (topic == nullptr || (payload == nullptr && length > 0)) return;
+
+  // Sao chép ngay topic & payload ra buffer cục bộ trước khi gọi mqttClient.publish() bên trong handler
+  char topicBuf[128];
+  const size_t topicLen = strlen(topic);
+  if (topicLen >= sizeof(topicBuf)) return;
+  memcpy(topicBuf, topic, topicLen + 1);
+
+  char payloadBuf[512];
+  if (length >= sizeof(payloadBuf)) {
+    Serial.println("[MQTT] Bo qua payload vuot qua kich thuoc buffer");
+    return;
+  }
+  if (length > 0) {
+    memcpy(payloadBuf, payload, length);
+    if (memchr(payloadBuf, '\0', length) != nullptr) {
+      Serial.println("[MQTT] Bo qua payload chua byte NULL");
+      return;
+    }
+  }
+  payloadBuf[length] = '\0';
+
+  if (strcmp(topicBuf, TOPIC_CMD) == 0) {
+    handleCommandMessage(payloadBuf, millis());
+  } else if (strcmp(topicBuf, TOPIC_CONFIG) == 0) {
+    handleConfigMessage(payloadBuf);
+  }
 }
 
 void checkSilenceButton(unsigned long now) {
@@ -434,6 +919,7 @@ void setup() {
   analogSetPinAttenuation(PIN_GAS,   ADC_11db);
 
   Serial.begin(115200);
+  loadConfigFromNvs();
   bootMs       = millis();
   lastSampleMs = bootMs;
   btnLastRaw   = btnStable = (digitalRead(PIN_SILENCE_BTN) == HIGH);
@@ -466,6 +952,7 @@ void setup() {
   mqttClient.setKeepAlive(MQTT_KEEPALIVE_SEC);
   mqttClient.setSocketTimeout(MQTT_SOCK_TO_SEC);
   mqttClient.setBufferSize(512);
+  mqttClient.setCallback(onMqttMessage);
 
   Serial.println("[BOOT] ESP32-DevKit Fire Controller khoi dong an toan (Pump OFF, mq_warmup=60s)");
 }

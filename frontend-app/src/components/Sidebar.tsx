@@ -7,6 +7,8 @@ import {
   ChartLine,
   Cpu,
   LogOut,
+  SlidersHorizontal,
+  Users,
   X,
 } from "lucide-react";
 import { NavLink, useNavigate } from "react-router-dom";
@@ -25,6 +27,11 @@ const NAV_ITEMS = [
   { to: "/incidents", label: "SỰ CỐ", icon: AlertTriangle, end: false },
 ] as const;
 
+const ADMIN_NAV_ITEMS = [
+  { to: "/devices", label: "THIẾT BỊ & NGƯỠNG", icon: SlidersHorizontal, end: false },
+  { to: "/users", label: "NGƯỜI DÙNG", icon: Users, end: false },
+] as const;
+
 function getDeviceDotClass(device: DeviceStatusItem): string {
   if (device.status !== "ONLINE") return "bg-secondary";
   const state = device.latest_reading?.system_state;
@@ -38,8 +45,11 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const { status, selectedDeviceId, setSelectedDeviceId } = useStatus();
   const navigate = useNavigate();
 
-  const devices = status?.devices ?? [];
+  const devices = (status?.devices ?? []).filter(
+    (d) => d.device_type === "CONTROLLER",
+  );
   const openCount = status?.open_incidents.length ?? 0;
+  const isAdmin = user?.role === "ADMIN";
 
   const handleLogout = async () => {
     await logout();
@@ -168,6 +178,37 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
             ))}
           </nav>
         </div>
+
+        {/* Admin Navigation Links */}
+        {isAdmin && (
+          <div>
+            <div className="text-[11px] uppercase tracking-wider text-secondary mb-2.5 px-1">
+              Quản trị
+            </div>
+            <nav className="space-y-1">
+              {ADMIN_NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  onClick={mobile ? onClose : undefined}
+                  className={({ isActive }) =>
+                    `flex items-center justify-between px-3 py-2.5 text-xs uppercase tracking-wide border transition-colors ${
+                      isActive
+                        ? "border-black bg-black text-white font-medium"
+                        : "border-transparent text-black hover:border-secondary-soft"
+                    }`
+                  }
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="w-4 h-4" />
+                    {label}
+                  </span>
+                </NavLink>
+              ))}
+            </nav>
+          </div>
+        )}
       </div>
 
       {/* Footer: Push Status & User Account */}

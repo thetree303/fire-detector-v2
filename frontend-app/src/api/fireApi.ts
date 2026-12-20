@@ -1,11 +1,15 @@
+import axios from 'axios';
 import { axiosClient } from './axiosClient';
 
 export type UserRole = 'ADMIN' | 'OPERATOR';
+export type DeviceType = 'CONTROLLER' | 'CAMERA';
 export type SystemState = 'NORMAL' | 'WARNING' | 'ALARM_GAS' | 'ALARM_FIRE';
 export type DeviceStatus = 'ONLINE' | 'OFFLINE';
 export type IncidentType = 'FIRE' | 'GAS_LEAK';
 export type IncidentSeverity = 'WARNING' | 'ALARM';
 export type IncidentStatus = 'OPEN' | 'CLOSED';
+export type CommandType = 'PUMP_ON' | 'PUMP_OFF' | 'SILENCE_ALARM';
+export type CommandStatus = 'PENDING' | 'EXECUTED' | 'REJECTED' | 'TIMEOUT';
 
 export interface UserProfile {
   user_id: number;
@@ -34,7 +38,7 @@ export interface LatestReading {
 
 export interface DeviceStatusItem {
   device_id: string;
-  device_type: 'CONTROLLER' | 'CAMERA';
+  device_type: DeviceType;
   device_name: string;
   zone_code: string;
   status: DeviceStatus;
@@ -90,17 +94,137 @@ export interface CommandItem {
   command_id: number;
   device_id: string;
   issued_by_user_id: number | null;
-  command_type: 'PUMP_ON' | 'PUMP_OFF' | 'SILENCE_ALARM';
+  command_type: CommandType;
   duration_sec: number | null;
-  status: 'PENDING' | 'EXECUTED' | 'REJECTED' | 'TIMEOUT';
+  status: CommandStatus;
   reject_reason: string | null;
   issued_at: string;
   acked_at: string | null;
 }
 
+export interface IssueCommandRequest {
+  command_type: CommandType;
+  duration_sec?: number;
+}
+
+export interface IssueCommandResponse {
+  command_id: number;
+  device_id: string;
+  command_type: CommandType;
+  duration_sec: number | null;
+  status: CommandStatus;
+  issued_at: string;
+}
+
+export interface DeviceConfig {
+  device_id: string;
+  flame_trigger_level: number;
+  smoke_threshold: number;
+  gas_threshold: number;
+  confirm_cycles_n: number;
+  max_pump_duration_sec: number;
+  pump_hold_sec: number;
+  updated_at: string;
+}
+
+export interface UpdateDeviceConfigRequest {
+  flame_trigger_level: number;
+  smoke_threshold: number;
+  gas_threshold: number;
+  confirm_cycles_n: number;
+  max_pump_duration_sec: number;
+  pump_hold_sec: number;
+}
+
+export interface UpdateDeviceConfigResponse extends DeviceConfig {
+  mqtt_published: boolean;
+}
+
+export interface AdminDeviceItem {
+  device_id: string;
+  device_type: DeviceType;
+  device_name: string;
+  zone_code: string;
+  status: DeviceStatus;
+  last_seen_at: string | null;
+  created_at: string;
+}
+
+export interface AdminDevicesListResponse {
+  items: AdminDeviceItem[];
+}
+
+export interface CreateDeviceRequest {
+  device_id: string;
+  device_type: DeviceType;
+  device_name: string;
+  zone_code: string;
+}
+
+export interface CreateDeviceResponse {
+  device_id: string;
+  device_type: DeviceType;
+  device_name: string;
+  zone_code: string;
+  status: DeviceStatus;
+  api_token?: string;
+}
+
+export interface AdminUserItem {
+  user_id: number;
+  username: string;
+  full_name: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface AdminUsersListResponse {
+  items: AdminUserItem[];
+}
+
+export interface CreateUserRequest {
+  username: string;
+  password: string;
+  full_name: string;
+  role: UserRole;
+}
+
+export interface UpdateUserRequest {
+  full_name?: string;
+  password?: string;
+  role?: UserRole;
+  is_active?: boolean;
+}
+
 export interface IncidentDetailResponse {
   incident: IncidentItem;
   commands: CommandItem[];
+}
+
+export interface ParsedApiError {
+  code: string | null;
+  message: string;
+  status: number | null;
+}
+
+export function extractApiError(err: unknown, fallback: string): ParsedApiError {
+  if (axios.isAxiosError(err)) {
+    const status = err.response?.status ?? null;
+    const rawError = (err.response?.data as { error?: { code?: unknown; message?: unknown } } | undefined)
+      ?.error;
+    const code = typeof rawError?.code === 'string' ? rawError.code : null;
+    const message =
+      typeof rawError?.message === 'string' && rawError.message.trim().length > 0
+        ? rawError.message
+        : fallback;
+    return { code, message, status };
+  }
+  return {
+    code: null,
+    message: err instanceof Error && err.message ? err.message : fallback,
+    status: null,
+  };
 }
 
 export const fireApi = {
@@ -155,6 +279,69 @@ export const fireApi = {
     const { data } = await axiosClient.get<IncidentDetailResponse>(
       `/api/incidents/${encodeURIComponent(String(incidentId))}`,
     );
+    return data;
+  },
+
+  async issueCommand(
+    deviceId: string,
+    body: IssueCommandRequest,
+  ): Promise<IssueCommandResponse> {
+    const { data } = await axiosClient.post<IssueCommandResponse>(
+      `/api/devices/${encodeURIComponent(deviceId)}/commands`,
+      body,
+    );
+    return data;
+  },
+
+  async getCommand(commandId: number): Promise<CommandItem> {
+    const { data } = await axiosClient.get<CommandItem>(`/api/commands/${commandId}`);
+    return data;
+  },
+
+  async getDeviceConfig(deviceId: string): Promise<DeviceConfig> {
+    const { data } = await axiosClient.get<DeviceConfig>(
+      `/api/devices/${encodeURIComponent(deviceId)}/config`,
+    );
+    return data;
+  },
+
+  async updateDeviceConfig(
+    deviceId: string,
+    body: UpdateDeviceConfigRequest,
+  ): Promise<UpdateDeviceConfigResponse> {
+    const { data } = await axiosClient.put<UpdateDeviceConfigResponse>(
+      `/api/devices/${encodeURIComponent(deviceId)}/config`,
+      body,
+    );
+    return data;
+  },
+
+  async listDevices(): Promise<AdminDevicesListResponse> {
+    const { data } = await axiosClient.get<AdminDevicesListResponse>('/api/devices');
+    return data;
+  },
+
+  async createDevice(body: CreateDeviceRequest): Promise<CreateDeviceResponse> {
+    const { data } = await axiosClient.post<CreateDeviceResponse>('/api/devices', body);
+    return data;
+  },
+
+  async deleteDevice(deviceId: string): Promise<void> {
+    await axiosClient.delete(`/api/devices/${encodeURIComponent(deviceId)}`);
+  },
+
+  async listUsers(): Promise<AdminUsersListResponse> {
+    const { data } = await axiosClient.get<AdminUsersListResponse>('/api/users');
+    return data;
+  },
+
+  async createUser(body: CreateUserRequest): Promise<AdminUserItem> {
+    const { data } = await axiosClient.post<AdminUserItem>('/api/users', body);
+    return data;
+  },
+
+  async updateUser(userId: number, body: UpdateUserRequest): Promise<AdminUserItem> {
+    const { data } = await axiosClient.patch<AdminUserItem>(`/api/users/${userId}`, body);
     return data;
   },
 };

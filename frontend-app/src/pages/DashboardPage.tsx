@@ -11,8 +11,9 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { fireApi, type ReadingPoint } from "../api/fireApi";
+import { fireApi, type DeviceConfig, type ReadingPoint } from "../api/fireApi";
 import PageContainer from "../components/PageContainer";
+import RemoteControlPanel from "../components/RemoteControlPanel";
 import SensorChart from "../components/SensorChart";
 import { DeviceOnlineBadge, SystemStateBadge } from "../components/StatusBadge";
 import { useStatus } from "../context/StatusContext";
@@ -80,7 +81,26 @@ export default function DashboardPage() {
   const { status, selectedDevice, isLoading, error, refreshStatus } =
     useStatus();
   const [recentPoints, setRecentPoints] = useState<ReadingPoint[]>([]);
+  const [deviceConfig, setDeviceConfig] = useState<DeviceConfig | null>(null);
   const selectedDeviceId = selectedDevice?.device_id ?? null;
+
+  useEffect(() => {
+    if (!selectedDeviceId) return;
+
+    let cancelled = false;
+    fireApi
+      .getDeviceConfig(selectedDeviceId)
+      .then((cfg) => {
+        if (!cancelled) setDeviceConfig(cfg);
+      })
+      .catch(() => {
+        // Fallback sang ngưỡng mặc định nếu chưa tải được config
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedDeviceId]);
 
   useEffect(() => {
     if (!selectedDeviceId) return;
@@ -106,6 +126,14 @@ export default function DashboardPage() {
   }, [selectedDeviceId]);
 
   const displayedPoints = selectedDeviceId ? recentPoints : [];
+  const activeConfig =
+    deviceConfig && deviceConfig.device_id === selectedDeviceId
+      ? deviceConfig
+      : null;
+  const flameThreshold = activeConfig?.flame_trigger_level ?? 2500;
+  const smokeThreshold = activeConfig?.smoke_threshold ?? 2000;
+  const gasThreshold = activeConfig?.gas_threshold ?? 2200;
+  const maxPumpDurationSec = activeConfig?.max_pump_duration_sec ?? 60;
 
   const openIncidents = status?.open_incidents ?? [];
   const reading = selectedDevice?.latest_reading ?? null;
@@ -209,7 +237,7 @@ export default function DashboardPage() {
               )}
               {reading?.pump_limit && (
                 <span className="px-2 py-0.5 text-xs uppercase border border-highlight bg-highlight/10 text-highlight font-medium">
-                  ĐÃ NGẮT BẢO VỆ BƠM (60S)
+                  ĐÃ NGẮT BẢO VỆ BƠM ({maxPumpDurationSec}S)
                 </span>
               )}
             </div>
@@ -228,24 +256,24 @@ export default function DashboardPage() {
               label="Cảm biến lửa (IR Flame)"
               unit="ADC"
               value={reading ? reading.flame : null}
-              warnThreshold={1800}
-              dangerThreshold={2500}
+              warnThreshold={Math.round(flameThreshold * 0.75)}
+              dangerThreshold={flameThreshold}
               icon={<Flame className="w-4 h-4 text-highlight" />}
             />
             <SensorMetricCell
               label="Cảm biến khói (MQ-2)"
               unit="ADC"
               value={reading ? reading.smoke : null}
-              warnThreshold={1500}
-              dangerThreshold={2000}
+              warnThreshold={Math.round(smokeThreshold * 0.75)}
+              dangerThreshold={smokeThreshold}
               icon={<Wind className="w-4 h-4 text-black" />}
             />
             <SensorMetricCell
               label="Cảm biến gas (MQ-6)"
               unit="ADC"
               value={reading ? reading.gas : null}
-              warnThreshold={1600}
-              dangerThreshold={2200}
+              warnThreshold={Math.round(gasThreshold * 0.75)}
+              dangerThreshold={gasThreshold}
               icon={<Gauge className="w-4 h-4 text-warning" />}
             />
           </div>
@@ -311,7 +339,7 @@ export default function DashboardPage() {
                   )}
                 </div>
                 <div className="text-[11px] text-secondary mt-1">
-                  Điều khiển từ xa (Bật/Tắt bơm, Tắt còi) sẽ mở ở Phase 4
+                  Phản ánh trực tiếp tín hiệu còi từ ESP32 (không Optimistic UI)
                 </div>
               </div>
               <Volume2
@@ -323,6 +351,15 @@ export default function DashboardPage() {
               />
             </div>
           </div>
+
+          {/* Remote Control Panel (Strict No-Optimistic-UI, separated from hardware state) */}
+          {selectedDevice.device_type === "CONTROLLER" && (
+            <RemoteControlPanel
+              key={selectedDevice.device_id}
+              device={selectedDevice}
+              onCommandFinalized={refreshStatus}
+            />
+          )}
 
           {/* Live Sensor Chart Preview */}
           <div>

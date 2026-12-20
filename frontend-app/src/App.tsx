@@ -6,9 +6,11 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { StatusProvider } from './context/StatusContext';
 import ChartsPage from './pages/ChartsPage';
 import DashboardPage from './pages/DashboardPage';
+import DevicesPage from './pages/DevicesPage';
 import IncidentDetailPage from './pages/IncidentDetailPage';
 import IncidentsPage from './pages/IncidentsPage';
 import LoginPage from './pages/LoginPage';
+import UsersPage from './pages/UsersPage';
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
   const { user, isLoading } = useAuth();
@@ -27,6 +29,14 @@ function ProtectedRoute({ children }: { children: ReactNode }) {
   }
 
   return <AppShell>{children}</AppShell>;
+}
+
+function AdminRoute({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  if (!user || user.role !== 'ADMIN') {
+    return <Navigate to="/" replace />;
+  }
+  return <>{children}</>;
 }
 
 export default function App() {
@@ -66,6 +76,26 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <IncidentDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/devices"
+              element={
+                <ProtectedRoute>
+                  <AdminRoute>
+                    <DevicesPage />
+                  </AdminRoute>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/users"
+              element={
+                <ProtectedRoute>
+                  <AdminRoute>
+                    <UsersPage />
+                  </AdminRoute>
                 </ProtectedRoute>
               }
             />

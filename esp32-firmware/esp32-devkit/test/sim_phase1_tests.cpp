@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 
-// Mock Arduino, WiFi, WiFiManager & PubSubClient environment so we test src/main.cpp directly!
+// Mock Arduino, Preferences, WiFi, WiFiManager & PubSubClient environment so we test src/main.cpp directly!
 #define OUTPUT       1
 #define INPUT        0
 #define INPUT_PULLUP 2
@@ -35,19 +35,112 @@ static int  g_wm_start_portal_calls = 0;
 static int  g_wm_process_calls = 0;
 static char g_wm_last_ap[64] = {0};
 
+struct PublishedMsg {
+  char topic[128];
+  char payload[512];
+  bool retained;
+};
+
 static bool g_mqtt_allow_connect = false;
 static bool g_mqtt_is_connected  = false;
+static bool g_mqtt_fail_sub      = false;
 static int  g_mqtt_connect_calls = 0;
+static int  g_mqtt_disconnect_calls = 0;
 static char g_last_lwt_topic[128]   = {0};
 static char g_last_lwt_payload[128] = {0};
 static uint8_t g_last_lwt_qos       = 0;
 static bool g_last_lwt_retain       = false;
 static bool g_last_clean_session    = false;
 
+static int  g_sub_count = 0;
+static char g_sub_topics[8][128] = {{0}};
+static uint8_t g_sub_qos[8]      = {0};
+static void (*g_mqtt_callback)(char*, uint8_t*, unsigned int) = nullptr;
+
+// Giả lập bộ đệm dùng chung của PubSubClient (publish() sẽ ghi đè vào bộ đệm nhận!)
+static char g_mqtt_shared_topic[128]   = {0};
+static uint8_t g_mqtt_shared_buf[512]  = {0};
+
 static int  g_pub_count = 0;
+static int  g_pub_hist_count = 0;
+static PublishedMsg g_pub_hist[32];
 static char g_last_pub_topic[128]   = {0};
 static char g_last_pub_payload[512] = {0};
 static bool g_last_pub_retained     = false;
+
+// Mock NVS (Preferences)
+struct NvsEntry {
+  char ns[24];
+  char key[24];
+  int32_t value;
+};
+static NvsEntry g_nvs_entries[32];
+static int  g_nvs_count       = 0;
+static int  g_nvs_write_count = 0;
+
+static void clearMockNvs() {
+  g_nvs_count       = 0;
+  g_nvs_write_count = 0;
+}
+
+static void setMockNvsInt(const char* ns, const char* key, int32_t val) {
+  for (int i = 0; i < g_nvs_count; i++) {
+    if (strcmp(g_nvs_entries[i].ns, ns) == 0 && strcmp(g_nvs_entries[i].key, key) == 0) {
+      g_nvs_entries[i].value = val;
+      return;
+    }
+  }
+  assert(g_nvs_count < 32);
+  strncpy(g_nvs_entries[g_nvs_count].ns, ns, sizeof(g_nvs_entries[0].ns) - 1);
+  g_nvs_entries[g_nvs_count].ns[sizeof(g_nvs_entries[0].ns) - 1] = '\0';
+  strncpy(g_nvs_entries[g_nvs_count].key, key, sizeof(g_nvs_entries[0].key) - 1);
+  g_nvs_entries[g_nvs_count].key[sizeof(g_nvs_entries[0].key) - 1] = '\0';
+  g_nvs_entries[g_nvs_count].value = val;
+  g_nvs_count++;
+}
+
+struct Preferences {
+  char activeNs[24] = {0};
+  bool opened       = false;
+  bool readOnly     = false;
+
+  bool begin(const char* name, bool ro = false) {
+    if (ro) {
+      bool found = false;
+      for (int i = 0; i < g_nvs_count; i++) {
+        if (strcmp(g_nvs_entries[i].ns, name) == 0) { found = true; break; }
+      }
+      if (!found) return false;
+    }
+    strncpy(activeNs, name, sizeof(activeNs) - 1);
+    activeNs[sizeof(activeNs) - 1] = '\0';
+    opened   = true;
+    readOnly = ro;
+    return true;
+  }
+
+  void end() {
+    opened = false;
+    activeNs[0] = '\0';
+  }
+
+  int32_t getInt(const char* key, int32_t defaultValue = 0) const {
+    if (!opened) return defaultValue;
+    for (int i = 0; i < g_nvs_count; i++) {
+      if (strcmp(g_nvs_entries[i].ns, activeNs) == 0 && strcmp(g_nvs_entries[i].key, key) == 0) {
+        return g_nvs_entries[i].value;
+      }
+    }
+    return defaultValue;
+  }
+
+  size_t putInt(const char* key, int32_t value) {
+    if (!opened || readOnly) return 0;
+    setMockNvsInt(activeNs, key, value);
+    g_nvs_write_count++;
+    return sizeof(int32_t);
+  }
+};
 
 inline unsigned long millis() { return g_mock_millis; }
 inline void pinMode(uint8_t, uint8_t) {}
@@ -109,9 +202,26 @@ struct PubSubClient {
   void setKeepAlive(uint16_t) {}
   void setSocketTimeout(uint16_t) {}
   bool setBufferSize(uint16_t) { return true; }
+  void setCallback(void (*cb)(char*, uint8_t*, unsigned int)) { g_mqtt_callback = cb; }
   bool connected() const { return g_mqtt_is_connected; }
   int  state() const { return g_mqtt_is_connected ? 0 : -2; }
   bool loop() { return g_mqtt_is_connected; }
+
+  void disconnect() {
+    g_mqtt_disconnect_calls++;
+    g_mqtt_is_connected = false;
+  }
+
+  bool subscribe(const char* topic, uint8_t qos = 0) {
+    if (!g_mqtt_is_connected || g_mqtt_fail_sub) return false;
+    if (g_sub_count < 8) {
+      strncpy(g_sub_topics[g_sub_count], topic, sizeof(g_sub_topics[0]) - 1);
+      g_sub_topics[g_sub_count][sizeof(g_sub_topics[0]) - 1] = '\0';
+      g_sub_qos[g_sub_count] = qos;
+      g_sub_count++;
+    }
+    return true;
+  }
 
   bool connect(const char*, const char*, const char*,
                const char* willTopic, uint8_t willQos, bool willRetain,
@@ -127,10 +237,26 @@ struct PubSubClient {
   }
 
   bool publish(const char* topic, const char* payload, bool retained) {
+    // Cố ý ghi đè buffer nhận chung để chứng minh onMqttMessage đã copy an toàn trước khi publish!
+    memset(g_mqtt_shared_topic, 'X', sizeof(g_mqtt_shared_topic) - 1);
+    g_mqtt_shared_topic[sizeof(g_mqtt_shared_topic) - 1] = '\0';
+    memset(g_mqtt_shared_buf, 'Y', sizeof(g_mqtt_shared_buf));
+
     g_pub_count++;
     strncpy(g_last_pub_topic, topic, sizeof(g_last_pub_topic) - 1);
+    g_last_pub_topic[sizeof(g_last_pub_topic) - 1] = '\0';
     strncpy(g_last_pub_payload, payload, sizeof(g_last_pub_payload) - 1);
+    g_last_pub_payload[sizeof(g_last_pub_payload) - 1] = '\0';
     g_last_pub_retained = retained;
+
+    if (g_pub_hist_count < 32) {
+      strncpy(g_pub_hist[g_pub_hist_count].topic, topic, sizeof(g_pub_hist[0].topic) - 1);
+      g_pub_hist[g_pub_hist_count].topic[sizeof(g_pub_hist[0].topic) - 1] = '\0';
+      strncpy(g_pub_hist[g_pub_hist_count].payload, payload, sizeof(g_pub_hist[0].payload) - 1);
+      g_pub_hist[g_pub_hist_count].payload[sizeof(g_pub_hist[0].payload) - 1] = '\0';
+      g_pub_hist[g_pub_hist_count].retained = retained;
+      g_pub_hist_count++;
+    }
     return true;
   }
 };
@@ -142,8 +268,24 @@ struct SerialMock {
   void println(int v) { snprintf(g_last_log, sizeof(g_last_log), "%d", v); }
 } Serial;
 
-// Include main.cpp directly (skipping missing Arduino/WiFi/WiFiManager/PubSubClient headers via temp include dir)
+// Include main.cpp directly (skipping missing Arduino/Preferences/WiFi/WiFiManager/PubSubClient headers via temp include dir)
 #include "../src/main.cpp"
+
+static void clearPubHistory() {
+  g_pub_hist_count = 0;
+  g_last_pub_topic[0] = '\0';
+  g_last_pub_payload[0] = '\0';
+}
+
+static void deliverMqtt(const char* topic, const char* payload, size_t explicitLen = (size_t)-1) {
+  assert(g_mqtt_callback != nullptr);
+  const size_t len = (explicitLen == (size_t)-1) ? strlen(payload) : explicitLen;
+  strncpy(g_mqtt_shared_topic, topic, sizeof(g_mqtt_shared_topic) - 1);
+  g_mqtt_shared_topic[sizeof(g_mqtt_shared_topic) - 1] = '\0';
+  assert(len <= sizeof(g_mqtt_shared_buf));
+  if (len > 0) memcpy(g_mqtt_shared_buf, payload, len);
+  g_mqtt_callback(g_mqtt_shared_topic, g_mqtt_shared_buf, (unsigned int)len);
+}
 
 static void setNormalizedSensors(int flameNorm, int smokeNorm, int gasNorm) {
   g_adc_in[PIN_FLAME] = 4095 - flameNorm; // Active-low IR flame module
@@ -151,7 +293,8 @@ static void setNormalizedSensors(int flameNorm, int smokeNorm, int gasNorm) {
   g_adc_in[PIN_GAS]   = gasNorm;
 }
 
-static void resetMcu(bool online = false) {
+static void resetMcu(bool online = false, bool wipeNvs = true) {
+  if (wipeNvs) clearMockNvs();
   g_mock_millis           = 0;
   g_btn_pin               = HIGH;
   g_wifi_status           = online ? WL_CONNECTED : WL_DISCONNECTED;
@@ -161,8 +304,12 @@ static void resetMcu(bool online = false) {
   g_wm_process_calls      = 0;
   g_mqtt_allow_connect    = online;
   g_mqtt_is_connected     = false;
+  g_mqtt_fail_sub         = false;
   g_mqtt_connect_calls    = 0;
+  g_mqtt_disconnect_calls = 0;
+  g_sub_count             = 0;
   g_pub_count             = 0;
+  clearPubHistory();
   wifiConnected           = false;
   btnLongPressHandled     = false;
   lastMqttAttemptMs       = 0;
@@ -275,13 +422,16 @@ int main() {
   assert(!isPumpOn() && g_pin_out[PIN_PUMP] == PUMP_OFF_LEVEL);
   printf("[PASS] TC-07: Bom tay tu xa hen gio 15s tu ngat chinh xac theo millis()\n");
 
-  // Phase 2 MQTT + Giữ nút 5s ở NORMAL mở lại WiFiManager Portal
+  // Phase 2 MQTT + Phase 4 Subscribe + Giữ nút 5s ở NORMAL mở lại WiFiManager Portal
   resetMcu(true);
   stepSeconds(1);
   assert(!g_wm_portal_active && g_mqtt_is_connected);
   assert(strcmp(g_last_lwt_topic, "fire/" DEVICE_ID "/status") == 0);
   assert(strcmp(g_last_lwt_payload, "{\"v\":1,\"online\":false}") == 0);
   assert(g_last_lwt_qos == 1 && g_last_lwt_retain && g_last_clean_session);
+  assert(g_sub_count == 2);
+  assert(strcmp(g_sub_topics[0], TOPIC_CMD) == 0 && g_sub_qos[0] == 1);
+  assert(strcmp(g_sub_topics[1], TOPIC_CONFIG) == 0 && g_sub_qos[1] == 1);
 
   // Nhịp tim 30s
   g_last_pub_topic[0] = '\0';
@@ -292,16 +442,247 @@ int main() {
   // Giữ nút 5s ở trạng thái NORMAL -> mở lại AP "FireDetector-Setup"
   g_btn_pin = LOW;
   g_mock_millis += 10; loop();
-  g_mock_millis += 60; loop(); // qua debounce 50ms
+  g_mock_millis += 60; loop();
   assert(g_wm_start_portal_calls == 0);
-  g_mock_millis += 4900; loop(); // chưa đủ 5s
+  g_mock_millis += 4900; loop();
   assert(g_wm_start_portal_calls == 0);
-  g_mock_millis += 150; loop(); // đủ 5s -> mở cổng cấu hình!
+  g_mock_millis += 150; loop();
   assert(g_wm_start_portal_calls == 1 && g_wm_portal_active);
   assert(strcmp(g_wm_last_ap, "FireDetector-Setup") == 0);
-  printf("[PASS] Phase 2 MQTT + WiFiManager: LWT, heartbeat 30s & giu nut 5s (NORMAL) mo AP cau hinh\n");
+  printf("[PASS] Phase 2 MQTT + WiFiManager: LWT, subscribe cmd/config, heartbeat 30s & giu nut 5s\n");
 
-  printf("\nALL PHASE 1 + PHASE 2 (WIFIMANAGER) FIRMWARE TESTS PASSED!\n");
+  // ============== PHASE 4 TESTS ==============
+
+  // P4-01: Nếu subscribe cmd/config thất bại thì phải ngắt kết nối MQTT (không báo ONLINE khi bị điếc lệnh)
+  resetMcu(true);
+  g_mqtt_fail_sub = true;
+  clearPubHistory();
+  stepSeconds(1);
+  assert(!g_mqtt_is_connected && g_mqtt_disconnect_calls == 1 && g_pub_hist_count == 0);
+  printf("[PASS] P4-01: Subscribe that bai -> tu ngat MQTT, khong bao online ao\n");
+
+  // P4-02: MQTT cmd PUMP_ON (15s) -> telemetry pump_on=true + cmd/ack EXECUTED -> tự tắt sau 15s kể cả khi rớt WiFi
+  resetMcu(true);
+  stepSeconds(1);
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":42,\"command_type\":\"PUMP_ON\",\"duration_sec\":15}");
+  assert(isPumpOn() && g_pin_out[PIN_PUMP] == PUMP_ON_LEVEL);
+  assert(g_pub_hist_count == 2);
+  assert(strcmp(g_pub_hist[0].topic, TOPIC_TELEMETRY) == 0);
+  assert(strstr(g_pub_hist[0].payload, "\"pump_on\":true") != nullptr);
+  assert(strcmp(g_pub_hist[1].topic, TOPIC_CMD_ACK) == 0 && !g_pub_hist[1].retained);
+  assert(strcmp(g_pub_hist[1].payload,
+                "{\"v\":1,\"command_id\":42,\"result\":\"EXECUTED\",\"reject_reason\":null,\"pump_on\":true,\"alarm_on\":false}") == 0);
+
+  // Giả lập mất WiFi ngay sau khi bật bơm -> vẫn tự tắt đúng 15s
+  g_wifi_status = WL_DISCONNECTED;
+  g_mqtt_is_connected = false;
+  g_mock_millis += 14999UL; loop();
+  assert(isPumpOn());
+  g_mock_millis += 1UL; loop();
+  assert(!isPumpOn() && g_pin_out[PIN_PUMP] == PUMP_OFF_LEVEL);
+  printf("[PASS] P4-02: MQTT PUMP_ON -> telemetry + cmd/ack EXECUTED & tu tat 15s khi mat WiFi\n");
+
+  // P4-03: MQTT cmd PUMP_OFF (duration_sec: null theo đúng format Backend) & SILENCE_ALARM
+  resetMcu(true);
+  stepSeconds(1);
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":43,\"command_type\":\"PUMP_ON\",\"duration_sec\":30}");
+  assert(isPumpOn());
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":44,\"command_type\":\"PUMP_OFF\",\"duration_sec\":null}");
+  assert(!isPumpOn());
+  assert(g_pub_hist_count == 2);
+  assert(strcmp(g_pub_hist[1].topic, TOPIC_CMD_ACK) == 0);
+  assert(strcmp(g_pub_hist[1].payload,
+                "{\"v\":1,\"command_id\":44,\"result\":\"EXECUTED\",\"reject_reason\":null,\"pump_on\":false,\"alarm_on\":false}") == 0);
+
+  // SILENCE_ALARM lúc NORMAL -> REJECTED (NOT_IN_ALARM)
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":45,\"command_type\":\"SILENCE_ALARM\",\"duration_sec\":null}");
+  assert(g_pub_hist_count == 1);
+  assert(strcmp(g_pub_hist[0].topic, TOPIC_CMD_ACK) == 0);
+  assert(strcmp(g_pub_hist[0].payload,
+                "{\"v\":1,\"command_id\":45,\"result\":\"REJECTED\",\"reject_reason\":\"NOT_IN_ALARM\",\"pump_on\":false,\"alarm_on\":false}") == 0);
+
+  // SILENCE_ALARM lúc ALARM_FIRE -> EXECUTED, tắt còi nhưng giữ nguyên bơm & LED
+  setNormalizedSensors(3200, 400, 300);
+  stepSeconds(5);
+  assert(systemState == STATE_ALARM_FIRE && isPumpOn() && isAlarmOn());
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":46,\"command_type\":\"SILENCE_ALARM\",\"duration_sec\":null}");
+  assert(isPumpOn() && !isAlarmOn() && g_pin_out[PIN_BUZZER] == LOW && g_pin_out[PIN_LED] == HIGH);
+  assert(g_pub_hist_count == 2);
+  assert(strcmp(g_pub_hist[1].payload,
+                "{\"v\":1,\"command_id\":46,\"result\":\"EXECUTED\",\"reject_reason\":null,\"pump_on\":true,\"alarm_on\":false}") == 0);
+
+  // PUMP_OFF rồi PUMP_ON lại trong cùng ALARM_FIRE -> dừng bơm rồi chạy lại PUMP_AUTO
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":47,\"command_type\":\"PUMP_OFF\",\"duration_sec\":null}");
+  assert(!isPumpOn() && manualPumpStopped);
+  assert(strcmp(g_pub_hist[1].payload,
+                "{\"v\":1,\"command_id\":47,\"result\":\"EXECUTED\",\"reject_reason\":null,\"pump_on\":false,\"alarm_on\":false}") == 0);
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":48,\"command_type\":\"PUMP_ON\",\"duration_sec\":10}");
+  assert(isPumpOn() && pumpMode == PUMP_AUTO && !manualPumpStopped);
+  assert(strcmp(g_pub_hist[1].payload,
+                "{\"v\":1,\"command_id\":48,\"result\":\"EXECUTED\",\"reject_reason\":null,\"pump_on\":true,\"alarm_on\":false}") == 0);
+  printf("[PASS] P4-03: MQTT PUMP_OFF, SILENCE_ALARM & phuc hoi bom trong ALARM_FIRE\n");
+
+  // P4-04: MQTT PUMP_ON khi ALARM_GAS -> GAS_HAZARD; khi pump_limit -> PUMP_LIMIT
+  resetMcu(true);
+  stepSeconds(60); // Hết mq_warmup
+  setNormalizedSensors(100, 400, 2800);
+  stepSeconds(5);
+  assert(systemState == STATE_ALARM_GAS && isAlarmOn() && !isPumpOn());
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":50,\"command_type\":\"PUMP_ON\",\"duration_sec\":15}");
+  assert(!isPumpOn());
+  assert(g_pub_hist_count == 1);
+  assert(strcmp(g_pub_hist[0].payload,
+                "{\"v\":1,\"command_id\":50,\"result\":\"REJECTED\",\"reject_reason\":\"GAS_HAZARD\",\"pump_on\":false,\"alarm_on\":true}") == 0);
+
+  resetMcu(true);
+  stepSeconds(1);
+  setNormalizedSensors(3300, 400, 300);
+  stepSeconds(65); // 5s confirm + 60s max pump
+  assert(systemState == STATE_ALARM_FIRE && pumpLimitReached && !isPumpOn());
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":51,\"command_type\":\"PUMP_ON\",\"duration_sec\":10}");
+  assert(!isPumpOn());
+  assert(g_pub_hist_count == 1);
+  assert(strcmp(g_pub_hist[0].payload,
+                "{\"v\":1,\"command_id\":51,\"result\":\"REJECTED\",\"reject_reason\":\"PUMP_LIMIT\",\"pump_on\":false,\"alarm_on\":true}") == 0);
+  printf("[PASS] P4-04: MQTT PUMP_ON bi tu choi dung ly do GAS_HAZARD va PUMP_LIMIT\n");
+
+  // P4-05: Kiểm tra biên & payload độc hại/sai định dạng trên fire/{id}/cmd
+  resetMcu(true);
+  stepSeconds(1);
+  clearPubHistory();
+  // JSON hỏng, sai v, thiếu hoặc command_id <= 0, payload có byte NULL -> bỏ qua an toàn, không gửi ack
+  deliverMqtt(TOPIC_CMD, "{bad json");
+  deliverMqtt(TOPIC_CMD, "{\"v\":2,\"command_id\":60,\"command_type\":\"PUMP_OFF\"}");
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_type\":\"PUMP_OFF\"}");
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":0,\"command_type\":\"PUMP_OFF\"}");
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":-3,\"command_type\":\"PUMP_OFF\"}");
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":60,\"command_type\":\"PUMP_OFF\",}");
+  const char nulPayload[] = "{\"v\":1,\"command_id\":60}\0extra";
+  deliverMqtt(TOPIC_CMD, nulPayload, sizeof(nulPayload) - 1);
+  assert(g_pub_hist_count == 0);
+
+  // Có v=1 & command_id hợp lệ nhưng command_type/duration_sec sai -> REJECTED (INVALID)
+  const char* invalidCmds[] = {
+    "{\"v\":1,\"command_id\":61,\"command_type\":\"REBOOT\"}",
+    "{\"v\":1,\"command_id\":62,\"command_type\":123}",
+    "{\"v\":1,\"command_id\":63,\"command_type\":\"PUMP_ON\",\"duration_sec\":0}",
+    "{\"v\":1,\"command_id\":64,\"command_type\":\"PUMP_ON\",\"duration_sec\":61}",
+    "{\"v\":1,\"command_id\":65,\"command_type\":\"PUMP_ON\",\"duration_sec\":null}",
+    "{\"v\":1,\"command_id\":66,\"command_type\":\"PUMP_ON\",\"duration_sec\":\"15\"}",
+    "{\"v\":1,\"command_id\":67,\"command_type\":\"PUMP_ON\",\"duration_sec\":15.5}",
+    "{\"v\":1,\"command_id\":68,\"command_type\":\"PUMP_ON\"}"
+  };
+  for (int i = 0; i < 8; i++) {
+    clearPubHistory();
+    deliverMqtt(TOPIC_CMD, invalidCmds[i]);
+    assert(!isPumpOn());
+    assert(g_pub_hist_count == 1);
+    assert(strcmp(g_pub_hist[0].topic, TOPIC_CMD_ACK) == 0);
+    assert(strstr(g_pub_hist[0].payload, "\"result\":\"REJECTED\",\"reject_reason\":\"INVALID\"") != nullptr);
+  }
+
+  // Kiểm tra command_id 64-bit, định dạng JSON có khoảng trắng, đổi thứ tự key & field phụ
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD,
+              " { \"extra\" : { \"nested\": [1, true, null, \"ok\"] } , "
+              "\"duration_sec\" : 12 , \"command_type\" : \"PUMP_ON\" , "
+              "\"command_id\" : 9000000001 , \"v\" : 1 } ");
+  assert(isPumpOn());
+  assert(strcmp(g_pub_hist[1].payload,
+                "{\"v\":1,\"command_id\":9000000001,\"result\":\"EXECUTED\",\"reject_reason\":null,\"pump_on\":true,\"alarm_on\":false}") == 0);
+  printf("[PASS] P4-05: Kiem thu bien JSON parser, command_id 64-bit & phan hoi INVALID\n");
+
+  // P4-06: Retained fire/{id}/config -> validate, áp dụng ngay, lưu NVS, chống ghi mòn flash & giữ sau reboot
+  resetMcu(true);
+  stepSeconds(1);
+  assert(cfgFlameThreshold == 2500 && cfgConfirmCycles == 5 && g_nvs_write_count == 0);
+
+  // Config hợp lệ
+  const char* validCfg =
+    "{\"v\":1,\"flame_trigger_level\":1800,\"smoke_threshold\":1500,"
+    "\"gas_threshold\":1600,\"confirm_cycles_n\":3,\"max_pump_duration_sec\":20,\"pump_hold_sec\":2}";
+  deliverMqtt(TOPIC_CONFIG, validCfg);
+  assert(cfgFlameThreshold == 1800 && cfgSmokeThreshold == 1500 && cfgGasThreshold == 1600);
+  assert(cfgConfirmCycles == 3 && cfgMaxPumpSec == 20 && cfgPumpHoldSec == 2);
+  const int writesAfterFirstSave = g_nvs_write_count;
+  assert(writesAfterFirstSave == 6);
+
+  // Nhận lại chính retained config đó khi reconnect -> KHÔNG ghi thêm vào flash!
+  deliverMqtt(TOPIC_CONFIG, validCfg);
+  assert(g_nvs_write_count == writesAfterFirstSave);
+
+  // Các config không hợp lệ / ngoài biên an toàn -> bị từ chối toàn phần (atomic), giữ nguyên giá trị cũ
+  const char* badCfgs[] = {
+    "{\"v\":2,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":499,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":4001,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":299,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":4001,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":2,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":21,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":4,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":301,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":-1}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":61}",
+    "{\"v\":1,\"flame_trigger_level\":1800.5,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":\"2000\",\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60}"
+  };
+  for (int i = 0; i < 14; i++) {
+    deliverMqtt(TOPIC_CONFIG, badCfgs[i]);
+    assert(cfgFlameThreshold == 1800 && cfgSmokeThreshold == 1500 && cfgGasThreshold == 1600);
+    assert(cfgConfirmCycles == 3 && cfgMaxPumpSec == 20 && cfgPumpHoldSec == 2);
+    assert(g_nvs_write_count == writesAfterFirstSave);
+  }
+
+  // Chứng minh ngưỡng mới có tác dụng thực tế trên FSM (flame=1900 >= 1800 chỉ cần 3s -> ALARM_FIRE)
+  setNormalizedSensors(1900, 400, 300);
+  stepSeconds(2);
+  assert(systemState == STATE_NORMAL);
+  stepSeconds(1);
+  assert(systemState == STATE_ALARM_FIRE && isPumpOn());
+
+  // Giả lập reboot phần cứng ngay khi bơm đang chạy (giữ nguyên NVS):
+  // -> Ngưỡng mới được khôi phục từ NVS, nhưng Bơm & Còi BẮT BUỘC phải TẮT lúc khởi động!
+  resetMcu(false, false);
+  assert(cfgFlameThreshold == 1800 && cfgSmokeThreshold == 1500 && cfgGasThreshold == 1600);
+  assert(cfgConfirmCycles == 3 && cfgMaxPumpSec == 20 && cfgPumpHoldSec == 2);
+  assert(!isPumpOn() && g_pin_out[PIN_PUMP] == PUMP_OFF_LEVEL && g_pin_out[PIN_BUZZER] == LOW);
+
+  // Giả lập dữ liệu NVS bị hỏng 1 trường (flame_thr=10 ngoài biên) -> trường lỗi về mặc định, trường đúng giữ nguyên
+  setMockNvsInt(NVS_NAMESPACE, "flame_thr", 10);
+  resetMcu(false, false);
+  assert(cfgFlameThreshold == DEFAULT_FLAME_THRESHOLD);
+  assert(cfgSmokeThreshold == 1500 && cfgConfirmCycles == 3);
+  printf("[PASS] P4-06: Retained MQTT config, NVS luu tru, chong ghi mon flash & fail-safe reboot\n");
+
+  // P4-07: Giảm max_pump_duration_sec xuống thấp hơn thời gian đã bơm khi đang tạm dừng PUMP_OFF trong ALARM_FIRE
+  resetMcu(true);
+  stepSeconds(1);
+  setNormalizedSensors(3300, 400, 300);
+  stepSeconds(15); // 5s confirm + 10s auto pump (autoPumpRunSec == 10)
+  assert(systemState == STATE_ALARM_FIRE && isPumpOn());
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":70,\"command_type\":\"PUMP_OFF\",\"duration_sec\":null}");
+  assert(!isPumpOn() && manualPumpStopped);
+  deliverMqtt(TOPIC_CONFIG,
+              "{\"v\":1,\"flame_trigger_level\":2500,\"smoke_threshold\":2000,"
+              "\"gas_threshold\":2200,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":5,\"pump_hold_sec\":5}");
+  clearPubHistory();
+  deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":71,\"command_type\":\"PUMP_ON\",\"duration_sec\":10}");
+  assert(!isPumpOn() && pumpLimitReached);
+  assert(strcmp(g_pub_hist[0].payload,
+                "{\"v\":1,\"command_id\":71,\"result\":\"REJECTED\",\"reject_reason\":\"PUMP_LIMIT\",\"pump_on\":false,\"alarm_on\":true}") == 0);
+  printf("[PASS] P4-07: Giam max_pump_duration_sec giua dam chay chan PUMP_ON bang PUMP_LIMIT\n");
+
+  printf("\nALL PHASE 1 + PHASE 2 + PHASE 4 FIRMWARE TESTS PASSED!\n");
   return 0;
 }
 
