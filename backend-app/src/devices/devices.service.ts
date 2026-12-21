@@ -28,8 +28,9 @@ interface LatestReadingRow {
   device_id: string;
   recorded_at: Date;
   flame: number;
-  smoke: number;
   gas: number;
+  temperature: number | null;
+  humidity: number | null;
   system_state: SystemState;
   pump_on: boolean;
   alarm_on: boolean;
@@ -56,7 +57,7 @@ export class DevicesService {
       this.devicesRepo.find({ order: { deviceId: 'ASC' } }),
       this.dataSource.query(
         `SELECT DISTINCT ON (device_id)
-                device_id, recorded_at, flame, smoke, gas,
+                device_id, recorded_at, flame, gas, temperature, humidity,
                 system_state, pump_on, alarm_on, mq_warmup, pump_limit
            FROM sensor_readings
           ORDER BY device_id, recorded_at DESC`,
@@ -90,8 +91,9 @@ export class DevicesService {
             ? {
                 recorded_at: recordedAt!.toISOString(),
                 flame: latest.flame,
-                smoke: latest.smoke,
                 gas: latest.gas,
+                temperature: latest.temperature,
+                humidity: latest.humidity,
                 system_state: latest.system_state,
                 pump_on: latest.pump_on,
                 alarm_on: latest.alarm_on,
@@ -109,7 +111,6 @@ export class DevicesService {
         severity: inc.severity,
         status: inc.status,
         peak_flame: inc.peakFlame,
-        peak_smoke: inc.peakSmoke,
         peak_gas: inc.peakGas,
         pump_activated: inc.pumpActivated,
         started_at: inc.startedAt.toISOString(),
@@ -131,7 +132,6 @@ export class DevicesService {
     return {
       device_id: cfg.deviceId,
       flame_trigger_level: cfg.flameTriggerLevel,
-      smoke_threshold: cfg.smokeThreshold,
       gas_threshold: cfg.gasThreshold,
       confirm_cycles_n: cfg.confirmCyclesN,
       max_pump_duration_sec: cfg.maxPumpDurationSec,
@@ -155,7 +155,6 @@ export class DevicesService {
       { deviceId },
       {
         flameTriggerLevel: dto.flame_trigger_level,
-        smokeThreshold: dto.smoke_threshold,
         gasThreshold: dto.gas_threshold,
         confirmCyclesN: dto.confirm_cycles_n,
         maxPumpDurationSec: dto.max_pump_duration_sec,
@@ -166,7 +165,6 @@ export class DevicesService {
 
     const configFields = {
       flame_trigger_level: dto.flame_trigger_level,
-      smoke_threshold: dto.smoke_threshold,
       gas_threshold: dto.gas_threshold,
       confirm_cycles_n: dto.confirm_cycles_n,
       max_pump_duration_sec: dto.max_pump_duration_sec,
@@ -242,7 +240,6 @@ export class DevicesService {
           await manager.getRepository(DeviceConfig).insert({
             deviceId,
             flameTriggerLevel: 2500,
-            smokeThreshold: 2000,
             gasThreshold: 2200,
             confirmCyclesN: 5,
             maxPumpDurationSec: 60,

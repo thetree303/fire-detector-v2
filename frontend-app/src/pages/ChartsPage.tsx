@@ -1,9 +1,9 @@
-import { RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { fireApi, type ReadingPoint } from '../api/fireApi';
-import PageContainer from '../components/PageContainer';
-import SensorChart from '../components/SensorChart';
-import { useStatus } from '../context/StatusContext';
+import { RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { fireApi, type ReadingPoint } from "../api/fireApi";
+import PageContainer from "../components/PageContainer";
+import SensorChart, { AmbientChart } from "../components/SensorChart";
+import { useStatus } from "../context/StatusContext";
 
 const LIMIT_OPTIONS = [60, 120, 300, 500] as const;
 
@@ -29,7 +29,7 @@ export default function ChartsPage() {
         setError(null);
       })
       .catch(() => {
-        if (!cancelled) setError('Không thể tải dữ liệu biểu đồ cảm biến.');
+        if (!cancelled) setError("Không thể tải dữ liệu biểu đồ cảm biến.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -42,16 +42,18 @@ export default function ChartsPage() {
 
   const displayedPoints = selectedDeviceId ? points : [];
   const maxFlame = displayedPoints.reduce((m, p) => Math.max(m, p.flame), 0);
-  const maxSmoke = displayedPoints.reduce((m, p) => Math.max(m, p.smoke), 0);
   const maxGas = displayedPoints.reduce((m, p) => Math.max(m, p.gas), 0);
+  const latestAmbient = [...displayedPoints]
+    .reverse()
+    .find((p) => p.temperature !== null || p.humidity !== null);
 
   return (
     <PageContainer
       title="BIỂU ĐỒ CẢM BIẾN"
       subtitle={
         selectedDevice
-          ? `Lịch sử thông số Lửa / Khói / Gas của thiết bị ${selectedDevice.device_id}`
-          : 'Chọn thiết bị bên thanh trái để xem lịch sử'
+          ? `Lịch sử Lửa / Gas (an toàn) và Nhiệt độ / Độ ẩm DHT11 (môi trường) của ${selectedDevice.device_id}`
+          : "Chọn thiết bị bên thanh trái để xem lịch sử"
       }
       actions={
         <>
@@ -66,8 +68,8 @@ export default function ChartsPage() {
                 }}
                 className={`px-3 py-1.5 text-xs uppercase cursor-pointer transition-colors ${
                   limit === opt
-                    ? 'bg-black text-white font-medium'
-                    : 'bg-white text-black hover:bg-secondary-soft/40'
+                    ? "bg-black text-white font-medium"
+                    : "bg-white text-black hover:bg-secondary-soft/40"
                 }`}
               >
                 {opt} mẫu
@@ -83,7 +85,9 @@ export default function ChartsPage() {
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-black text-xs uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+            />
             Tải lại
           </button>
         </>
@@ -95,22 +99,60 @@ export default function ChartsPage() {
         </div>
       )}
 
-      <div className="mb-6 border-t border-l border-secondary-soft grid grid-cols-1 sm:grid-cols-3">
+      <div className="mb-6 border-t border-l border-secondary-soft grid grid-cols-2 lg:grid-cols-4">
         <div className="p-4 grid-border">
-          <div className="text-[11px] uppercase text-secondary">Đỉnh Lửa trong khung</div>
-          <div className="text-2xl font-medium mt-1 text-highlight">{maxFlame}</div>
+          <div className="text-[11px] uppercase text-secondary">
+            Đỉnh Lửa trong khung
+          </div>
+          <div className="text-2xl font-medium mt-1 text-highlight">
+            {maxFlame}
+          </div>
         </div>
         <div className="p-4 grid-border">
-          <div className="text-[11px] uppercase text-secondary">Đỉnh Khói trong khung</div>
-          <div className="text-2xl font-medium mt-1 text-black">{maxSmoke}</div>
-        </div>
-        <div className="p-4 grid-border">
-          <div className="text-[11px] uppercase text-secondary">Đỉnh Gas trong khung</div>
+          <div className="text-[11px] uppercase text-secondary">
+            Đỉnh Gas trong khung
+          </div>
           <div className="text-2xl font-medium mt-1 text-black">{maxGas}</div>
+        </div>
+        <div className="p-4 grid-border">
+          <div className="text-[11px] uppercase text-secondary">
+            Nhiệt độ gần nhất (DHT11)
+          </div>
+          <div className="text-2xl font-medium mt-1 text-black">
+            {latestAmbient?.temperature !== null &&
+            latestAmbient?.temperature !== undefined
+              ? `${latestAmbient.temperature.toFixed(1)} °C`
+              : "—"}
+          </div>
+        </div>
+        <div className="p-4 grid-border">
+          <div className="text-[11px] uppercase text-secondary">
+            Độ ẩm gần nhất (DHT11)
+          </div>
+          <div className="text-2xl font-medium mt-1 text-black">
+            {latestAmbient?.humidity !== null &&
+            latestAmbient?.humidity !== undefined
+              ? `${latestAmbient.humidity.toFixed(1)} %`
+              : "—"}
+          </div>
         </div>
       </div>
 
-      <SensorChart points={displayedPoints} height={420} />
+      <div className="space-y-6">
+        <div>
+          <h2 className="text-xs font-medium uppercase tracking-wide text-secondary mb-2">
+            Cảm biến an toàn (Lửa & Khí gas)
+          </h2>
+          <SensorChart points={displayedPoints} height={360} />
+        </div>
+
+        <div>
+          <h2 className="text-xs font-medium uppercase tracking-wide text-secondary mb-2">
+            Nhiệt độ & độ ẩm môi trường (không kích hoạt cảnh báo)
+          </h2>
+          <AmbientChart points={displayedPoints} height={260} />
+        </div>
+      </div>
     </PageContainer>
   );
 }

@@ -2,6 +2,7 @@ import { networkInterfaces } from 'node:os';
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import helmet from 'helmet';
 import { AppModule } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
@@ -22,6 +23,7 @@ async function bootstrap() {
   const config = app.get(ConfigService);
 
   app.enableShutdownHooks();
+  app.use(helmet());
 
   // Bật validate DTO tự động và filter chuẩn hóa JSON lỗi
   app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));

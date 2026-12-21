@@ -29,9 +29,6 @@ export class Incident {
   @Column({ type: 'int', name: 'peak_flame', default: 0 })
   peakFlame: number;
 
-  @Column({ type: 'int', name: 'peak_smoke', default: 0 })
-  peakSmoke: number;
-
   @Column({ type: 'int', name: 'peak_gas', default: 0 })
   peakGas: number;
 

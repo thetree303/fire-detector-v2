@@ -14,13 +14,17 @@ import { RolesGuard } from './guards/roles.guard.js';
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => {
-        const expiresIn = Number(config.get<string>('JWT_ACCESS_EXPIRATION', '28800')) || 28800;
+        const expiresIn = Number(config.get<string>('JWT_ACCESS_EXPIRATION', '3600')) || 3600;
+        const issuer = config.get<string>('JWT_ISSUER', 'fire-detector-api');
+        const audience = config.get<string>('JWT_AUDIENCE', 'fire-detector-pwa');
+
         return {
           secret: config.get<string>(
             'JWT_SECRET',
             'dev-change-this-jwt-secret-min-32-chars-2026',
           ),
-          signOptions: { expiresIn },
+          signOptions: { expiresIn, issuer, audience },
+          verifyOptions: { issuer, audience },
         };
       },
     }),

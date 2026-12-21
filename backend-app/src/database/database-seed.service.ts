@@ -83,7 +83,6 @@ export class DatabaseSeedService implements OnApplicationBootstrap {
       .values({
         deviceId,
         flameTriggerLevel: 2500,
-        smokeThreshold: 2000,
         gasThreshold: 2200,
         confirmCyclesN: 5,
         maxPumpDurationSec: 60,

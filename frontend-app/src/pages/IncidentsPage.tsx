@@ -114,7 +114,7 @@ export default function IncidentsPage() {
               <th className="py-3 px-4 font-medium">Thiết bị</th>
               <th className="py-3 px-4 font-medium">Loại</th>
               <th className="py-3 px-4 font-medium">Trạng thái</th>
-              <th className="py-3 px-4 font-medium">Đỉnh (Lửa / Khói / Gas)</th>
+              <th className="py-3 px-4 font-medium">Đỉnh (Lửa / Gas)</th>
               <th className="py-3 px-4 font-medium">Bơm</th>
               <th className="py-3 px-4 font-medium">Bắt đầu</th>
             </tr>
@@ -148,7 +148,7 @@ export default function IncidentsPage() {
                     <IncidentStatusBadge status={inc.status} severity={inc.severity} />
                   </td>
                   <td className="py-3 px-4 font-mono">
-                    {inc.peak_flame} / {inc.peak_smoke} / {inc.peak_gas}
+                    {inc.peak_flame} / {inc.peak_gas}
                   </td>
                   <td className="py-3 px-4 uppercase">
                     {inc.pump_activated ? (

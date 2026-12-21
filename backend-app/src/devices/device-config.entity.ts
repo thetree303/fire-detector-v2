@@ -17,9 +17,6 @@ export class DeviceConfig {
   @Column({ type: 'int', name: 'flame_trigger_level', default: 2500 })
   flameTriggerLevel: number;
 
-  @Column({ type: 'int', name: 'smoke_threshold', default: 2000 })
-  smokeThreshold: number;
-
   @Column({ type: 'int', name: 'gas_threshold', default: 2200 })
   gasThreshold: number;
 

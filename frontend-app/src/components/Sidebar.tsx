@@ -8,6 +8,7 @@ import {
   Cpu,
   LogOut,
   SlidersHorizontal,
+  UserCog,
   Users,
   X,
 } from "lucide-react";
@@ -241,19 +242,33 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
 
         {user && (
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-secondary-soft">
-            <div className="min-w-0">
-              <div className="text-xs font-medium truncate">
-                {user.full_name}
+            <NavLink
+              to="/profile"
+              onClick={mobile ? onClose : undefined}
+              title="Quản lý hồ sơ & đổi mật khẩu"
+              className={({ isActive }) =>
+                `flex items-center gap-2 min-w-0 flex-1 px-2 py-1.5 border transition-colors ${
+                  isActive
+                    ? "border-black bg-black text-white"
+                    : "border-transparent hover:border-secondary-soft text-black"
+                }`
+              }
+            >
+              <UserCog className="w-4 h-4 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-medium truncate">
+                  {user.full_name}
+                </div>
+                <div className="text-[10px] uppercase tracking-wider opacity-70 truncate">
+                  {user.username} · {user.role}
+                </div>
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-secondary">
-                {user.username} · {user.role}
-              </div>
-            </div>
+            </NavLink>
             <button
               type="button"
               onClick={() => void handleLogout()}
               title="Đăng xuất"
-              className="p-2 border border-secondary-soft hover:border-black hover:bg-black hover:text-white transition-colors cursor-pointer"
+              className="p-2 border border-secondary-soft hover:border-black hover:bg-black hover:text-white transition-colors cursor-pointer shrink-0"
             >
               <LogOut className="w-3.5 h-3.5" />
             </button>

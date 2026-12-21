@@ -23,9 +23,11 @@ services:
     container_name: fire-mosquitto
     restart: unless-stopped
     ports:
-      - "0.0.0.0:1883:1883"
+      - "127.0.0.1:1883:1883"
+      - "0.0.0.0:8883:8883"
     volumes:
       - ./infra/mosquitto/config:/mosquitto/config
+      - ./infra/mosquitto/certs:/mosquitto/certs:ro
       - mosquitto_data:/mosquitto/data
 
 volumes:

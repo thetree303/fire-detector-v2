@@ -6,13 +6,13 @@ _(Streamlined 4 Core Phases + Optional Phase 5 for IoT Course Project)_
 
 ## Implementation Overview
 
-|   Phase     | Core Work Package                                                                            | Priority |       Status        |
-| :---------: | :------------------------------------------------------------------------------------------- | :------: | :-----------------: |
-| **Phase 1** | Single-file Local Safety Firmware on `ESP32-DevKit` (no WiFi/MQTT required)                  |  **P0**  | `[x]` Completed     |
-| **Phase 2** | Mosquitto, PostgreSQL (6 core tables), NestJS MQTT Ingest & ESP32 WiFi/MQTT connection       |  **P0**  | `[x]` Completed     |
-| **Phase 3** | Direct FCM Web Push, HTTPS Tunnel & Core Monitoring React PWA (Complete MVP)                 |  **P0**  | `[x]` Completed     |
-| **Phase 4** | Remote Pump/Silence Control (`cmd/ack`), Remote Threshold Config & Admin Screens             |  **P1**  | `[x]` Completed     |
-| **Phase 5** | _(Optional)_ `ESP32-CAM` UART `START`/`STOP` & LAN HTTP Incident Photo Upload                |  **P2**  | `[ ]` Not started   |
+|    Phase    | Core Work Package                                                                      | Priority |      Status       |
+| :---------: | :------------------------------------------------------------------------------------- | :------: | :---------------: |
+| **Phase 1** | Single-file Local Safety Firmware on `ESP32-DevKit` (no WiFi/MQTT required)            |  **P0**  |  `[x]` Completed  |
+| **Phase 2** | Mosquitto, PostgreSQL (6 core tables), NestJS MQTT Ingest & ESP32 WiFi/MQTT connection |  **P0**  |  `[x]` Completed  |
+| **Phase 3** | Direct FCM Web Push, HTTPS Tunnel & Core Monitoring React PWA (Complete MVP)           |  **P0**  |  `[x]` Completed  |
+| **Phase 4** | Remote Pump/Silence Control (`cmd/ack`), Remote Threshold Config & Admin Screens       |  **P1**  |  `[x]` Completed  |
+| **Phase 5** | _(Optional)_ `ESP32-CAM` UART `START`/`STOP` & LAN HTTP Incident Photo Upload          |  **P2**  | `[ ]` Not started |
 
 ---
 
@@ -27,6 +27,7 @@ _Specs: `docs/00_OVERVIEW.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`_
 - [x] **Serial JSON Diagnostics (`v: 1`):** Output canonical `[EVENT]` on state transitions and `[TELEMETRY]` (5s in `NORMAL`, 1s in non-`NORMAL`, immediate on state/output change), ready to plug straight into `PubSubClient` in Phase 2.
 
 > **Phase 1 Implementation Files (`esp32-firmware/esp32-devkit/`):**
+>
 > - Single-file Arduino firmware: `platformio.ini`, `src/main.cpp`
 > - Host verification test: `test/sim_phase1_tests.cpp`
 
@@ -42,6 +43,7 @@ _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/04_DATABASE_SCHEMA.md`, `docs
 - [x] **NestJS MQTT Ingest & `/api/health`:** Ingest `telemetry` → `sensor_readings` (`NOW()`), `event` → open/escalate/close `incidents`, `status` → `ONLINE`/`OFFLINE` (ignoring `retain == true` for `last_seen_at`), plus daily 30-day retention cleanup.
 
 > **Phase 2 Backend/Infra Implementation Files:**
+>
 > - Infra: `docker-compose.yml`, `infra/mosquitto/config/mosquitto.conf`, `infra/mosquitto/config/acl_file`, `infra/mosquitto/init-passwords.sh`, `.gitignore`
 > - Backend (Feature-based NestJS modules): `backend-app/.env.example`, `backend-app/src/main.ts`, `backend-app/src/app.module.ts`, `backend-app/src/database/{database.module.ts,database-seed.service.ts,migrations/1765000000000-InitialSchema.ts}`, `backend-app/src/users/{users.module.ts,user.entity.ts,fcm-token.entity.ts,enums/user-role.enum.ts}`, `backend-app/src/devices/{devices.module.ts,device.entity.ts,device-config.entity.ts,device-command.entity.ts,enums/*.enum.ts}`, `backend-app/src/sensor-readings/{sensor-readings.module.ts,sensor-reading.entity.ts,sensor-readings.service.ts,enums/system-state.enum.ts}`, `backend-app/src/incidents/{incidents.module.ts,incident.entity.ts,enums/incident.enum.ts}`, `backend-app/src/mqtt/{mqtt.module.ts,mqtt.service.ts,mqtt-ingest.service.ts,interfaces/mqtt-payloads.interface.ts}`, `backend-app/src/health/{health.module.ts,health.controller.ts}`
 > - Firmware (Phase 2 Non-blocking `WiFiManager` + `PubSubClient` MQTT/LWT): `esp32-firmware/esp32-devkit/{platformio.ini,include/secrets.h.example,src/main.cpp,test/sim_phase1_tests.cpp}`
@@ -49,7 +51,7 @@ _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/04_DATABASE_SCHEMA.md`, `docs
 
 ---
 
-## Phase 3: Direct FCM Push, HTTPS Tunnel & Monitoring React PWA (`P0` — MVP)
+## Phase 3: Direct FCM Push, HTTPS Tunnel & Monitoring React PWA (`P0` - MVP)
 
 _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/05_BACKEND_API_AND_JOBS.md`, `docs/06_FRONTEND_REACT_PWA.md`_
 
@@ -58,11 +60,13 @@ _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/05_BACKEND_API_AND_JOBS.md`, 
 - [x] **React PWA & Service Worker:** Build Login, Live Dashboard (3s polling, No-Optimistic-UI hardware badges), Sensor Charts, Incident List & Detail `/incidents/{id}`, and `firebase-messaging-sw.js` notification deep-linking (ready to expose via `Tailscale Funnel` or `Cloudflare Tunnel`).
 
 > **Phase 3 Frontend Implementation Files (`frontend-app/`):**
+>
 > - Config & PWA: `frontend-app/package.json`, `frontend-app/vite.config.ts`, `frontend-app/index.html`, `frontend-app/.env.example`, `frontend-app/public/firebase-messaging-sw.js`, `frontend-app/src/index.css`
 > - API, Context & Utils: `frontend-app/src/api/{axiosClient.ts,fireApi.ts}`, `frontend-app/src/context/{AuthContext.tsx,StatusContext.tsx}`, `frontend-app/src/utils/firebase.ts`
 > - Components & Pages: `frontend-app/src/components/{AppShell.tsx,Sidebar.tsx,PageContainer.tsx,StatusBadge.tsx,SensorChart.tsx}`, `frontend-app/src/pages/{LoginPage.tsx,DashboardPage.tsx,ChartsPage.tsx,IncidentsPage.tsx,IncidentDetailPage.tsx}`, `frontend-app/src/App.tsx`, `frontend-app/src/main.tsx`
 
 > **Phase 3 Backend Implementation Files:**
+>
 > - Auth: `backend-app/src/auth/{auth.module.ts,auth.controller.ts,auth.service.ts,auth.service.spec.ts,decorators/*.ts,guards/*.ts,interfaces/jwt-payload.interface.ts}`
 > - Notifications (FCM): `backend-app/src/notifications/{notifications.module.ts,notifications.service.ts}`
 > - Monitoring APIs: `backend-app/src/devices/{status.controller.ts,devices.service.ts,devices.service.spec.ts,devices.module.ts}`, `backend-app/src/sensor-readings/{sensor-readings.controller.ts,sensor-readings.service.ts,sensor-readings.module.ts}`, `backend-app/src/incidents/{incidents.controller.ts,incidents.service.ts,incidents.module.ts}`
@@ -77,24 +81,29 @@ _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`,
 - [x] **MQTT `cmd` & `config` on `ESP32-DevKit`:** Handle `fire/{id}/cmd` (`PUMP_ON`, `PUMP_OFF`, `SILENCE_ALARM`) → reply `fire/{id}/cmd/ack`; handle retained `fire/{id}/config` → validate & persist in `Preferences`.
 
 > **Phase 4 ESP32 Firmware Implementation Files (`esp32-firmware/esp32-devkit/`):**
+>
 > - Firmware (`Preferences` NVS, strict JSON parser, MQTT `cmd`/`cmd/ack` & retained `config`): `esp32-firmware/esp32-devkit/src/main.cpp`
 > - Host simulation tests (Phase 1 + Phase 2 + Phase 4): `esp32-firmware/esp32-devkit/test/sim_phase1_tests.cpp`
+
 - [x] **Backend Command, Config & Admin APIs:** Implement `POST /api/devices/{id}/commands`, `GET /api/commands/{id}`, MQTT `cmd/ack` ingest, 2s `TIMEOUT` sweep (10s TTL), 30s `OFFLINE` sweep (90s threshold), `GET`/`PUT /api/devices/{id}/config` (retained MQTT), and `ADMIN` `/api/devices` & `/api/users` CRUD.
 
 > **Phase 4 Backend Implementation Files (`backend-app/`):**
+>
 > - MQTT `cmd/ack` & LWT Offline Push: `backend-app/src/mqtt/{interfaces/mqtt-payloads.interface.ts,mqtt-ingest.service.ts,mqtt-ingest.service.spec.ts,mqtt.module.ts}`
 > - Commands, Config, Device CRUD & Timers: `backend-app/src/devices/{commands.service.ts,commands.controller.ts,commands.service.spec.ts,devices.service.ts,devices.controller.ts,devices.service.spec.ts,devices.module.ts}`
 > - Admin User Management: `backend-app/src/users/{users.service.ts,users.controller.ts,users.service.spec.ts,users.module.ts}`
+
 - [x] **React PWA Control & Admin UI:** Add No-Optimistic-UI Pump/Silence controls, Threshold Config form, and `ADMIN` Device/User screens.
 
 > **Phase 4 Frontend Implementation Files (`frontend-app/`):**
+>
 > - API & Context: `frontend-app/src/api/fireApi.ts`, `frontend-app/src/context/StatusContext.tsx`
 > - Remote Control (No-Optimistic-UI): `frontend-app/src/components/RemoteControlPanel.tsx`, `frontend-app/src/pages/DashboardPage.tsx`
 > - Admin Routing & Screens: `frontend-app/src/App.tsx`, `frontend-app/src/components/Sidebar.tsx`, `frontend-app/src/pages/DevicesPage.tsx`, `frontend-app/src/pages/UsersPage.tsx`
 
 ---
 
-## Phase 5: `ESP32-CAM` Scene Photos (`P2` — Optional)
+## Phase 5: `ESP32-CAM` Scene Photos (`P2` - Optional)
 
 _Specs: `docs/03_FIRMWARE_ESP32_CAM_P2.md`, `docs/05_BACKEND_API_AND_JOBS.md`_
 

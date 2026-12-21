@@ -2,7 +2,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectDataSource } from '@nestjs/typeorm';
-import { cert, getApps, initializeApp, type ServiceAccount } from 'firebase-admin/app';
+import {
+  cert,
+  getApps,
+  initializeApp,
+  type ServiceAccount,
+} from 'firebase-admin/app';
 import { getMessaging, type Messaging } from 'firebase-admin/messaging';
 import { DataSource } from 'typeorm';
 import { UserRole } from '../users/enums/user-role.enum.js';
@@ -19,7 +24,6 @@ export interface IncidentPushPayload {
   deviceId: string;
   deviceName: string;
   peakFlame: number;
-  peakSmoke: number;
   peakGas: number;
 }
 
@@ -60,7 +64,9 @@ export class NotificationsService implements OnModuleInit {
       const raw = readFileSync(saPath, 'utf8');
       const serviceAccount = JSON.parse(raw) as ServiceAccount;
       const app =
-        getApps().length > 0 ? getApps()[0] : initializeApp({ credential: cert(serviceAccount) });
+        getApps().length > 0
+          ? getApps()[0]
+          : initializeApp({ credential: cert(serviceAccount) });
       this.messaging = getMessaging(app);
       this.logger.log(`Firebase Admin SDK initialized from "${saPath}"`);
     } catch (err) {
@@ -71,7 +77,10 @@ export class NotificationsService implements OnModuleInit {
   }
 
   /** HÀM 1: Gửi Web Push khi sự cố mở, leo thang hoặc kết thúc */
-  async sendIncidentAlert(kind: NotificationKind, info: IncidentPushPayload): Promise<void> {
+  async sendIncidentAlert(
+    kind: NotificationKind,
+    info: IncidentPushPayload,
+  ): Promise<void> {
     const url = `/incidents/${info.incidentId}`;
     const { title, body } = this.buildIncidentCopy(kind, info);
 
@@ -88,7 +97,10 @@ export class NotificationsService implements OnModuleInit {
   }
 
   /** HÀM 2: Gửi Web Push cho tài khoản ADMIN khi thiết bị mất kết nối */
-  async sendDeviceOfflineAlert(deviceId: string, deviceName: string): Promise<void> {
+  async sendDeviceOfflineAlert(
+    deviceId: string,
+    deviceName: string,
+  ): Promise<void> {
     await this.dispatchToActiveTokens(true, {
       title: `Thiết bị mất kết nối: ${deviceName}`,
       body: `Thiết bị ${deviceId} đã chuyển sang trạng thái OFFLINE.`,
@@ -107,17 +119,17 @@ export class NotificationsService implements OnModuleInit {
     switch (kind) {
       case 'INCIDENT_ALARM_FIRE':
         return {
-          title: `🔥 BÁO CHÁY KHẨN CẤP — ${info.deviceName}`,
-          body: `Phát hiện cháy tại ${info.deviceId} (Lửa: ${info.peakFlame}, Khói: ${info.peakSmoke}). Nhấn để xem chi tiết.`,
+          title: `🔥 BÁO CHÁY KHẨN CẤP - ${info.deviceName}`,
+          body: `Phát hiện cháy tại ${info.deviceId} (Lửa: ${info.peakFlame}, Gas: ${info.peakGas}). Nhấn để xem chi tiết.`,
         };
       case 'INCIDENT_ALARM_GAS':
         return {
-          title: `⚠️ RÒ RỈ KHÍ GAS — ${info.deviceName}`,
+          title: `⚠️ RÒ RỈ KHÍ GAS - ${info.deviceName}`,
           body: `Phát hiện rò rỉ gas tại ${info.deviceId} (Gas: ${info.peakGas}). Máy bơm nước đang được khóa an toàn.`,
         };
       case 'INCIDENT_WARNING':
         return {
-          title: `⚡ Cảnh báo sớm — ${info.deviceName}`,
+          title: `⚡ Cảnh báo sớm - ${info.deviceName}`,
           body: `Khói/Gas vượt ngưỡng cảnh báo tại ${info.deviceId}. Nhấn để theo dõi trực tiếp.`,
         };
       case 'INCIDENT_CLOSED':
@@ -127,7 +139,7 @@ export class NotificationsService implements OnModuleInit {
         };
       default:
         return {
-          title: `Thông báo hệ thống — ${info.deviceName}`,
+          title: `Thông báo hệ thống - ${info.deviceName}`,
           body: `Cập nhật sự cố #${info.incidentId}.`,
         };
     }
@@ -179,7 +191,9 @@ export class NotificationsService implements OnModuleInit {
           `UPDATE fcm_tokens SET is_active = FALSE, updated_at = NOW() WHERE token = ANY($1::varchar[])`,
           [deadTokens],
         );
-        this.logger.log(`Deactivated ${deadTokens.length} unregistered FCM token(s)`);
+        this.logger.log(
+          `Deactivated ${deadTokens.length} unregistered FCM token(s)`,
+        );
       }
 
       this.logger.log(

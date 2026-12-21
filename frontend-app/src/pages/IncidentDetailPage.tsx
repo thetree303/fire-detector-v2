@@ -1,9 +1,12 @@
-import { ArrowLeft } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { fireApi, type IncidentDetailResponse } from '../api/fireApi';
-import PageContainer from '../components/PageContainer';
-import { IncidentStatusBadge, IncidentTypeBadge } from '../components/StatusBadge';
+import { ArrowLeft } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { fireApi, type IncidentDetailResponse } from "../api/fireApi";
+import PageContainer from "../components/PageContainer";
+import {
+  IncidentStatusBadge,
+  IncidentTypeBadge,
+} from "../components/StatusBadge";
 
 export default function IncidentDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -34,11 +37,11 @@ export default function IncidentDetailPage() {
 
   return (
     <PageContainer
-      title={`CHI TIẾT SỰ CỐ #${id ?? ''}`}
+      title={`CHI TIẾT SỰ CỐ #${id ?? ""}`}
       subtitle={
         detail
           ? `Thiết bị ${detail.incident.device_id} · Mức độ ${detail.incident.severity}`
-          : 'Thông tin sự cố và lịch sử thao tác'
+          : "Thông tin sự cố và lịch sử thao tác"
       }
       actions={
         <Link
@@ -56,14 +59,16 @@ export default function IncidentDetailPage() {
         </div>
       ) : error || !detail ? (
         <div className="border border-highlight bg-highlight/10 p-4 text-xs text-highlight">
-          {error ?? 'Không có dữ liệu.'}
+          {error ?? "Không có dữ liệu."}
         </div>
       ) : (
         <div className="space-y-6">
           {/* Summary Grid */}
           <div className="border-t border-l border-secondary-soft grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             <div className="p-4 grid-border">
-              <div className="text-[11px] uppercase text-secondary">Loại & Trạng thái</div>
+              <div className="text-[11px] uppercase text-secondary">
+                Loại & Trạng thái
+              </div>
               <div className="mt-2 flex items-center gap-2">
                 <IncidentTypeBadge type={detail.incident.incident_type} />
                 <IncidentStatusBadge
@@ -74,16 +79,21 @@ export default function IncidentDetailPage() {
             </div>
 
             <div className="p-4 grid-border">
-              <div className="text-[11px] uppercase text-secondary">Đỉnh cảm biến (Lửa / Khói / Gas)</div>
+              <div className="text-[11px] uppercase text-secondary">
+                Đỉnh cảm biến (Lửa / Gas)
+              </div>
               <div className="mt-2 text-lg font-medium font-mono">
-                <span className="text-highlight">{detail.incident.peak_flame}</span> /{' '}
-                <span>{detail.incident.peak_smoke}</span> /{' '}
-                <span>{detail.incident.peak_gas}</span>
+                <span className="text-highlight">
+                  {detail.incident.peak_flame}
+                </span>{" "}
+                / <span>{detail.incident.peak_gas}</span>
               </div>
             </div>
 
             <div className="p-4 grid-border">
-              <div className="text-[11px] uppercase text-secondary">Kích hoạt bơm nước</div>
+              <div className="text-[11px] uppercase text-secondary">
+                Kích hoạt bơm nước
+              </div>
               <div className="mt-2 text-lg font-medium uppercase">
                 {detail.incident.pump_activated ? (
                   <span className="text-highlight">ĐÃ KÍCH HOẠT</span>
@@ -94,14 +104,21 @@ export default function IncidentDetailPage() {
             </div>
 
             <div className="p-4 grid-border">
-              <div className="text-[11px] uppercase text-secondary">Thời gian</div>
+              <div className="text-[11px] uppercase text-secondary">
+                Thời gian
+              </div>
               <div className="mt-1.5 text-xs">
-                <div>Bắt đầu: {new Date(detail.incident.started_at).toLocaleString('vi-VN')}</div>
+                <div>
+                  Bắt đầu:{" "}
+                  {new Date(detail.incident.started_at).toLocaleString("vi-VN")}
+                </div>
                 <div className="text-secondary mt-0.5">
-                  Kết thúc:{' '}
+                  Kết thúc:{" "}
                   {detail.incident.closed_at
-                    ? new Date(detail.incident.closed_at).toLocaleString('vi-VN')
-                    : 'Đang diễn ra'}
+                    ? new Date(detail.incident.closed_at).toLocaleString(
+                        "vi-VN",
+                      )
+                    : "Đang diễn ra"}
                 </div>
               </div>
             </div>
@@ -127,22 +144,36 @@ export default function IncidentDetailPage() {
                 <tbody>
                   {detail.commands.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-xs uppercase text-secondary">
+                      <td
+                        colSpan={6}
+                        className="py-8 text-center text-xs uppercase text-secondary"
+                      >
                         Không có lệnh điều khiển thủ công nào trong sự cố này.
                       </td>
                     </tr>
                   ) : (
                     detail.commands.map((cmd) => (
-                      <tr key={cmd.command_id} className="border-b border-secondary-soft text-xs">
-                        <td className="py-2.5 px-4 font-medium">#{cmd.command_id}</td>
-                        <td className="py-2.5 px-4 uppercase">{cmd.command_type}</td>
-                        <td className="py-2.5 px-4">
-                          {cmd.duration_sec ? `${cmd.duration_sec}s` : '—'}
+                      <tr
+                        key={cmd.command_id}
+                        className="border-b border-secondary-soft text-xs"
+                      >
+                        <td className="py-2.5 px-4 font-medium">
+                          #{cmd.command_id}
                         </td>
-                        <td className="py-2.5 px-4 uppercase font-medium">{cmd.status}</td>
-                        <td className="py-2.5 px-4 text-highlight">{cmd.reject_reason ?? '—'}</td>
+                        <td className="py-2.5 px-4 uppercase">
+                          {cmd.command_type}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          {cmd.duration_sec ? `${cmd.duration_sec}s` : "-"}
+                        </td>
+                        <td className="py-2.5 px-4 uppercase font-medium">
+                          {cmd.status}
+                        </td>
+                        <td className="py-2.5 px-4 text-highlight">
+                          {cmd.reject_reason ?? "-"}
+                        </td>
                         <td className="py-2.5 px-4 text-secondary">
-                          {new Date(cmd.issued_at).toLocaleString('vi-VN')}
+                          {new Date(cmd.issued_at).toLocaleString("vi-VN")}
                         </td>
                       </tr>
                     ))

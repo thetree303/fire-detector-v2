@@ -46,8 +46,9 @@ describe('DevicesService', () => {
           device_id: 'dk-01',
           recorded_at: freshTime,
           flame: 100,
-          smoke: 500,
           gas: 300,
+          temperature: 28.5,
+          humidity: 64.0,
           system_state: SystemState.NORMAL,
           pump_on: false,
           alarm_on: false,
@@ -58,8 +59,9 @@ describe('DevicesService', () => {
           device_id: 'dk-02',
           recorded_at: oldTime,
           flame: 120,
-          smoke: 510,
           gas: 310,
+          temperature: null,
+          humidity: null,
           system_state: SystemState.NORMAL,
           pump_on: false,
           alarm_on: false,
@@ -86,7 +88,6 @@ describe('DevicesService', () => {
   it('validates safe bounds via DTO and publishes retained MQTT config on updateDeviceConfig', async () => {
     const invalidDto = plainToInstance(UpdateDeviceConfigDto, {
       flame_trigger_level: 100, // below min 500
-      smoke_threshold: 2000,
       gas_threshold: 2200,
       confirm_cycles_n: 5,
       max_pump_duration_sec: 60,
@@ -115,7 +116,6 @@ describe('DevicesService', () => {
 
     const res = await service.updateDeviceConfig('dk-01', {
       flame_trigger_level: 2600,
-      smoke_threshold: 2100,
       gas_threshold: 2300,
       confirm_cycles_n: 5,
       max_pump_duration_sec: 60,

@@ -1,12 +1,15 @@
 #ifndef ARDUINO
 
 #include <assert.h>
+#include <math.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
-// Mock Arduino, Preferences, WiFi, WiFiManager & PubSubClient environment so we test src/main.cpp directly!
+// Mock Arduino, DHT, Preferences, WiFi, WiFiManager & PubSubClient environment so we test src/main.cpp directly!
+#define DHT11        11
 #define OUTPUT       1
 #define INPUT        0
 #define INPUT_PULLUP 2
@@ -34,6 +37,12 @@ static bool g_wm_portal_active = false;
 static int  g_wm_start_portal_calls = 0;
 static int  g_wm_process_calls = 0;
 static char g_wm_last_ap[64] = {0};
+
+static bool g_tls_ca_set = false;
+static bool g_tls_cert_set = false;
+static bool g_tls_key_set = false;
+static bool g_ntp_config_called = false;
+static long g_mock_epoch = 1750000000L;
 
 struct PublishedMsg {
   char topic[128];
@@ -194,10 +203,30 @@ struct WiFiManager {
   void process() { g_wm_process_calls++; }
 };
 
-struct WiFiClient {};
+static float g_mock_dht_temp = 28.5f;
+static float g_mock_dht_hum  = 65.0f;
+
+struct DHT {
+  DHT(uint8_t, uint8_t) {}
+  void  begin() {}
+  float readTemperature() const { return g_mock_dht_temp; }
+  float readHumidity() const { return g_mock_dht_hum; }
+};
+
+struct WiFiClientSecure {
+  void setCACert(const char* p) { g_tls_ca_set = (p != nullptr && strlen(p) > 0); }
+  void setCertificate(const char* p) { g_tls_cert_set = (p != nullptr && strlen(p) > 0); }
+  void setPrivateKey(const char* p) { g_tls_key_set = (p != nullptr && strlen(p) > 0); }
+  void setTimeout(uint16_t) {}
+};
+
+inline void configTime(long, int, const char*, const char* = nullptr) {
+  g_ntp_config_called = true;
+}
+inline time_t mockEpochTime(time_t*) { return (time_t)g_mock_epoch; }
 
 struct PubSubClient {
-  explicit PubSubClient(WiFiClient&) {}
+  explicit PubSubClient(WiFiClientSecure&) {}
   void setServer(const char*, uint16_t) {}
   void setKeepAlive(uint16_t) {}
   void setSocketTimeout(uint16_t) {}
@@ -269,7 +298,9 @@ struct SerialMock {
 } Serial;
 
 // Include main.cpp directly (skipping missing Arduino/Preferences/WiFi/WiFiManager/PubSubClient headers via temp include dir)
+#define time(p) mockEpochTime(p)
 #include "../src/main.cpp"
+#undef time
 
 static void clearPubHistory() {
   g_pub_hist_count = 0;
@@ -287,9 +318,8 @@ static void deliverMqtt(const char* topic, const char* payload, size_t explicitL
   g_mqtt_callback(g_mqtt_shared_topic, g_mqtt_shared_buf, (unsigned int)len);
 }
 
-static void setNormalizedSensors(int flameNorm, int smokeNorm, int gasNorm) {
+static void setNormalizedSensors(int flameNorm, int /*unusedSmoke*/, int gasNorm) {
   g_adc_in[PIN_FLAME] = 4095 - flameNorm; // Active-low IR flame module
-  g_adc_in[PIN_SMOKE] = smokeNorm;
   g_adc_in[PIN_GAS]   = gasNorm;
 }
 
@@ -311,14 +341,25 @@ static void resetMcu(bool online = false, bool wipeNvs = true) {
   g_pub_count             = 0;
   clearPubHistory();
   wifiConnected           = false;
+  ntpRequested            = false;
+  ntpSynced               = false;
+  g_ntp_config_called     = false;
+  g_mock_epoch            = 1750000000L;
+  g_tls_ca_set            = false;
+  g_tls_cert_set          = false;
+  g_tls_key_set           = false;
   btnLongPressHandled     = false;
   lastMqttAttemptMs       = 0;
   lastStatusMs            = 0;
   lastWifiRetryMs         = 0;
   systemState             = STATE_NORMAL;
   pumpMode                = PUMP_OFF;
-  flameBreach             = smokeBreach = gasBreach = 0;
-  flameClear              = smokeClear  = gasClear  = CLEAR_CYCLES;
+  flameBreach             = gasBreach = 0;
+  flameClear              = gasClear  = CLEAR_CYCLES;
+  lastDhtMs               = 0;
+  dhtValid                = false;
+  g_mock_dht_temp         = 28.5f;
+  g_mock_dht_hum          = 65.0f;
   mqWarmup                = true;
   alarmSilenced           = false;
   pumpLimitReached        = false;
@@ -607,13 +648,13 @@ int main() {
 
   // Config hợp lệ
   const char* validCfg =
-    "{\"v\":1,\"flame_trigger_level\":1800,\"smoke_threshold\":1500,"
+    "{\"v\":1,\"flame_trigger_level\":1800,"
     "\"gas_threshold\":1600,\"confirm_cycles_n\":3,\"max_pump_duration_sec\":20,\"pump_hold_sec\":2}";
   deliverMqtt(TOPIC_CONFIG, validCfg);
-  assert(cfgFlameThreshold == 1800 && cfgSmokeThreshold == 1500 && cfgGasThreshold == 1600);
+  assert(cfgFlameThreshold == 1800 && cfgGasThreshold == 1600);
   assert(cfgConfirmCycles == 3 && cfgMaxPumpSec == 20 && cfgPumpHoldSec == 2);
   const int writesAfterFirstSave = g_nvs_write_count;
-  assert(writesAfterFirstSave == 6);
+  assert(writesAfterFirstSave == 5);
 
   // Nhận lại chính retained config đó khi reconnect -> KHÔNG ghi thêm vào flash!
   deliverMqtt(TOPIC_CONFIG, validCfg);
@@ -621,24 +662,24 @@ int main() {
 
   // Các config không hợp lệ / ngoài biên an toàn -> bị từ chối toàn phần (atomic), giữ nguyên giá trị cũ
   const char* badCfgs[] = {
-    "{\"v\":2,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":499,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":4001,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":299,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":4001,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":2,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":21,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":4,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":301,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":-1}",
-    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":61}",
-    "{\"v\":1,\"flame_trigger_level\":1800.5,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":\"2000\",\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
-    "{\"v\":1,\"flame_trigger_level\":2000,\"smoke_threshold\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60}"
+    "{\"v\":2,\"flame_trigger_level\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":499,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":4001,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"gas_threshold\":299,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"gas_threshold\":4001,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":2,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":21,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":4,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":301,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":-1}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":61}",
+    "{\"v\":1,\"flame_trigger_level\":1800.5,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":\"2000\",\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60,\"pump_hold_sec\":5}",
+    "{\"v\":1,\"flame_trigger_level\":2000,\"gas_threshold\":2000,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":60}"
   };
   for (int i = 0; i < 14; i++) {
     deliverMqtt(TOPIC_CONFIG, badCfgs[i]);
-    assert(cfgFlameThreshold == 1800 && cfgSmokeThreshold == 1500 && cfgGasThreshold == 1600);
+    assert(cfgFlameThreshold == 1800 && cfgGasThreshold == 1600);
     assert(cfgConfirmCycles == 3 && cfgMaxPumpSec == 20 && cfgPumpHoldSec == 2);
     assert(g_nvs_write_count == writesAfterFirstSave);
   }
@@ -653,7 +694,7 @@ int main() {
   // Giả lập reboot phần cứng ngay khi bơm đang chạy (giữ nguyên NVS):
   // -> Ngưỡng mới được khôi phục từ NVS, nhưng Bơm & Còi BẮT BUỘC phải TẮT lúc khởi động!
   resetMcu(false, false);
-  assert(cfgFlameThreshold == 1800 && cfgSmokeThreshold == 1500 && cfgGasThreshold == 1600);
+  assert(cfgFlameThreshold == 1800 && cfgGasThreshold == 1600);
   assert(cfgConfirmCycles == 3 && cfgMaxPumpSec == 20 && cfgPumpHoldSec == 2);
   assert(!isPumpOn() && g_pin_out[PIN_PUMP] == PUMP_OFF_LEVEL && g_pin_out[PIN_BUZZER] == LOW);
 
@@ -661,7 +702,7 @@ int main() {
   setMockNvsInt(NVS_NAMESPACE, "flame_thr", 10);
   resetMcu(false, false);
   assert(cfgFlameThreshold == DEFAULT_FLAME_THRESHOLD);
-  assert(cfgSmokeThreshold == 1500 && cfgConfirmCycles == 3);
+  assert(cfgGasThreshold == 1600 && cfgConfirmCycles == 3);
   printf("[PASS] P4-06: Retained MQTT config, NVS luu tru, chong ghi mon flash & fail-safe reboot\n");
 
   // P4-07: Giảm max_pump_duration_sec xuống thấp hơn thời gian đã bơm khi đang tạm dừng PUMP_OFF trong ALARM_FIRE
@@ -673,7 +714,7 @@ int main() {
   deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":70,\"command_type\":\"PUMP_OFF\",\"duration_sec\":null}");
   assert(!isPumpOn() && manualPumpStopped);
   deliverMqtt(TOPIC_CONFIG,
-              "{\"v\":1,\"flame_trigger_level\":2500,\"smoke_threshold\":2000,"
+              "{\"v\":1,\"flame_trigger_level\":2500,"
               "\"gas_threshold\":2200,\"confirm_cycles_n\":5,\"max_pump_duration_sec\":5,\"pump_hold_sec\":5}");
   clearPubHistory();
   deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":71,\"command_type\":\"PUMP_ON\",\"duration_sec\":10}");
@@ -682,7 +723,57 @@ int main() {
                 "{\"v\":1,\"command_id\":71,\"result\":\"REJECTED\",\"reject_reason\":\"PUMP_LIMIT\",\"pump_on\":false,\"alarm_on\":true}") == 0);
   printf("[PASS] P4-07: Giam max_pump_duration_sec giua dam chay chan PUMP_ON bang PUMP_LIMIT\n");
 
-  printf("\nALL PHASE 1 + PHASE 2 + PHASE 4 FIRMWARE TESTS PASSED!\n");
+  // SEC-01: Kiểm tra mTLS (CA + Client Cert + Key) và chờ đồng bộ NTP non-blocking trước khi bắt tay TLS
+  resetMcu(true);
+  assert(g_tls_ca_set && g_tls_cert_set && g_tls_key_set);
+  g_mock_epoch = 1000L; // Chưa đồng bộ NTP
+  stepSeconds(2);
+  assert(g_ntp_config_called && !ntpSynced && !g_mqtt_is_connected && g_mqtt_connect_calls == 0);
+  g_mock_epoch = 1750000000L; // NTP vừa đồng bộ xong
+  stepSeconds(1);
+  assert(ntpSynced && g_mqtt_is_connected && g_mqtt_connect_calls == 1);
+  printf("[PASS] SEC-01: Nap du CA/Cert/Key mTLS va cho dong bo NTP non-blocking truoc khi ket noi MQTTS\n");
+
+  // LED-01: Kiểm tra LED trạng thái hệ thống/mạng trên GPIO2 (4 chế độ ưu tiên)
+  resetMcu(false); // AP WiFiManager đang mở -> nháy kép trong chu kỳ 1500ms
+  assert(g_wm_portal_active);
+  updateOutputs(50UL);   assert(g_pin_out[PIN_SYS_LED] == HIGH);
+  updateOutputs(150UL);  assert(g_pin_out[PIN_SYS_LED] == LOW);
+  updateOutputs(250UL);  assert(g_pin_out[PIN_SYS_LED] == HIGH);
+  updateOutputs(600UL);  assert(g_pin_out[PIN_SYS_LED] == LOW);
+
+  // Tắt AP, đang trong 60s warmup -> nháy đều 0.5s sáng / 0.5s tắt
+  g_wm_portal_active = false;
+  mqWarmup = true;
+  updateOutputs(100UL);  assert(g_pin_out[PIN_SYS_LED] == HIGH);
+  updateOutputs(600UL);  assert(g_pin_out[PIN_SYS_LED] == LOW);
+
+  // Hết warmup nhưng vẫn Offline -> chớp ngắn 100ms mỗi 1.5s
+  mqWarmup = false;
+  updateOutputs(50UL);   assert(g_pin_out[PIN_SYS_LED] == HIGH);
+  updateOutputs(250UL);  assert(g_pin_out[PIN_SYS_LED] == LOW);
+
+  // Online đầy đủ (WiFi + NTP + MQTTS) và hết warmup -> Sáng liên tục
+  resetMcu(true);
+  stepSeconds(61);
+  assert(!mqWarmup && g_mqtt_is_connected && ntpSynced);
+  updateOutputs(61250UL); assert(g_pin_out[PIN_SYS_LED] == HIGH);
+  updateOutputs(61800UL); assert(g_pin_out[PIN_SYS_LED] == HIGH);
+  printf("[PASS] LED-01: Den LED he thong GPIO2 hien thi dung 4 trang thai (AP / Warmup / Offline / Online)\n");
+
+  // DHT-01: DHT11 gửi temperature/humidity hợp lệ hoặc null khi NaN, KHÔNG bao giờ kích hoạt báo động
+  resetMcu(true);
+  g_mock_dht_temp = 49.5f;
+  g_mock_dht_hum  = 80.0f;
+  stepSeconds(6);
+  assert(systemState == STATE_NORMAL && !isPumpOn() && !isAlarmOn());
+  assert(strstr(g_last_pub_payload, "\"temperature\":49.5,\"humidity\":80.0") != nullptr);
+  g_mock_dht_temp = NAN;
+  stepSeconds(5);
+  assert(strstr(g_last_pub_payload, "\"temperature\":null,\"humidity\":null") != nullptr);
+  printf("[PASS] DHT-01: DHT11 (GPIO4) gui nhiet do/do am (hoac null khi loi), khong kich hoat canh bao\n");
+
+  printf("\nALL PHASE 1 + PHASE 2 + PHASE 4 + SECURITY + DHT11 FIRMWARE TESTS PASSED!\n");
   return 0;
 }
 

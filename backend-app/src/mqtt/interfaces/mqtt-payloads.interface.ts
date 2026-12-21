@@ -10,8 +10,9 @@ export interface ParsedFireTopic {
 export interface TelemetryPayload {
   v: 1;
   flame: number;
-  smoke: number;
   gas: number;
+  temperature: number | null;
+  humidity: number | null;
   system_state: SystemState;
   pump_on: boolean;
   alarm_on: boolean;
@@ -23,7 +24,6 @@ export interface EventPayload {
   v: 1;
   system_state: SystemState;
   flame: number;
-  smoke: number;
   gas: number;
   pump_on: boolean;
 }
@@ -77,12 +77,17 @@ export function parseFireTopic(topic: string): ParsedFireTopic | null {
   return null;
 }
 
+function parseOptionalFinite(val: unknown, min: number, max: number): number | null {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return null;
+  if (val < min || val > max) return null;
+  return val;
+}
+
 export function parseTelemetryPayload(raw: string): TelemetryPayload | null {
   const obj = parseJsonObject(raw);
   if (!obj || obj.v !== 1) return null;
   if (
     !isAdcInt(obj.flame) ||
-    !isAdcInt(obj.smoke) ||
     !isAdcInt(obj.gas) ||
     !isSystemState(obj.system_state) ||
     typeof obj.pump_on !== 'boolean' ||
@@ -95,8 +100,9 @@ export function parseTelemetryPayload(raw: string): TelemetryPayload | null {
   return {
     v: 1,
     flame: obj.flame,
-    smoke: obj.smoke,
     gas: obj.gas,
+    temperature: parseOptionalFinite(obj.temperature, -40, 125),
+    humidity: parseOptionalFinite(obj.humidity, 0, 100),
     system_state: obj.system_state,
     pump_on: obj.pump_on,
     alarm_on: obj.alarm_on,
@@ -111,7 +117,6 @@ export function parseEventPayload(raw: string): EventPayload | null {
   if (
     !isSystemState(obj.system_state) ||
     !isAdcInt(obj.flame) ||
-    !isAdcInt(obj.smoke) ||
     !isAdcInt(obj.gas) ||
     typeof obj.pump_on !== 'boolean'
   ) {
@@ -121,7 +126,6 @@ export function parseEventPayload(raw: string): EventPayload | null {
     v: 1,
     system_state: obj.system_state,
     flame: obj.flame,
-    smoke: obj.smoke,
     gas: obj.gas,
     pump_on: obj.pump_on,
   };

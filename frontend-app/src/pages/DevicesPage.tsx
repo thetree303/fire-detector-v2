@@ -45,22 +45,13 @@ const CONFIG_FIELDS: readonly ConfigFieldSpec[] = [
     hint: "Giá trị đã đảo (4095 - raw); cao hơn = nguy hiểm hơn",
   },
   {
-    key: "smoke_threshold",
-    label: "Ngưỡng khói (MQ-2)",
-    unit: "ADC",
-    min: 300,
-    max: 4000,
-    defaultValue: 2000,
-    hint: "Vượt ngưỡng 3s liên tiếp sẽ mở cảnh báo WARNING",
-  },
-  {
     key: "gas_threshold",
     label: "Ngưỡng khí gas (MQ-6)",
     unit: "ADC",
     min: 300,
     max: 4000,
     defaultValue: 2200,
-    hint: "Vượt ngưỡng N giây sẽ kích hoạt ALARM_GAS (khóa bơm)",
+    hint: "Vượt ngưỡng 3s mở WARNING; đủ N giây sẽ kích hoạt ALARM_GAS (khóa bơm)",
   },
   {
     key: "confirm_cycles_n",
@@ -98,7 +89,6 @@ const DEVICE_ID_REGEX = /^[a-zA-Z0-9_-]{2,50}$/;
 function configToFormValues(cfg: DeviceConfig): ConfigFormValues {
   return {
     flame_trigger_level: String(cfg.flame_trigger_level),
-    smoke_threshold: String(cfg.smoke_threshold),
     gas_threshold: String(cfg.gas_threshold),
     confirm_cycles_n: String(cfg.confirm_cycles_n),
     max_pump_duration_sec: String(cfg.max_pump_duration_sec),
@@ -109,7 +99,6 @@ function configToFormValues(cfg: DeviceConfig): ConfigFormValues {
 function defaultFormValues(): ConfigFormValues {
   return {
     flame_trigger_level: "2500",
-    smoke_threshold: "2000",
     gas_threshold: "2200",
     confirm_cycles_n: "5",
     max_pump_duration_sec: "60",
@@ -152,7 +141,8 @@ export default function DevicesPage() {
   // Threshold Config State
   const [selectedConfigId, setSelectedConfigId] = useState<string | null>(null);
   const [loadedConfig, setLoadedConfig] = useState<DeviceConfig | null>(null);
-  const [configForm, setConfigForm] = useState<ConfigFormValues>(defaultFormValues);
+  const [configForm, setConfigForm] =
+    useState<ConfigFormValues>(defaultFormValues);
   const [configLoading, setConfigLoading] = useState(false);
   const [configSaving, setConfigSaving] = useState(false);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -165,8 +155,11 @@ export default function DevicesPage() {
     setDevices(items);
     setDevicesError(null);
     setSelectedConfigId((prev) => {
-      const nextControllers = items.filter((d) => d.device_type === "CONTROLLER");
-      if (prev && nextControllers.some((d) => d.device_id === prev)) return prev;
+      const nextControllers = items.filter(
+        (d) => d.device_type === "CONTROLLER",
+      );
+      if (prev && nextControllers.some((d) => d.device_id === prev))
+        return prev;
       return nextControllers[0]?.device_id ?? null;
     });
   };
@@ -193,7 +186,10 @@ export default function DevicesPage() {
       })
       .catch((err) => {
         if (cancelled) return;
-        const parsed = extractApiError(err, "Không thể tải danh sách thiết bị.");
+        const parsed = extractApiError(
+          err,
+          "Không thể tải danh sách thiết bị.",
+        );
         setDevicesError(parsed.message);
       })
       .finally(() => {
@@ -236,7 +232,8 @@ export default function DevicesPage() {
     loadedConfig !== null &&
     loadedConfig.device_id === selectedConfigId;
   const isConfigBusyLoading =
-    Boolean(selectedConfigId) && (configLoading || (!isConfigReady && !configError));
+    Boolean(selectedConfigId) &&
+    (configLoading || (!isConfigReady && !configError));
 
   const selectControllerForConfig = (deviceId: string) => {
     if (deviceId === selectedConfigId) return;
@@ -284,7 +281,10 @@ export default function DevicesPage() {
       setShowCreateForm(false);
 
       if (created.api_token) {
-        setIssuedToken({ deviceId: created.device_id, token: created.api_token });
+        setIssuedToken({
+          deviceId: created.device_id,
+          token: created.api_token,
+        });
         setTokenCopied(false);
       }
 
@@ -321,7 +321,10 @@ export default function DevicesPage() {
       await loadDevices();
       void refreshStatus();
     } catch (err) {
-      const parsed = extractApiError(err, `Không thể xóa thiết bị "${deviceId}".`);
+      const parsed = extractApiError(
+        err,
+        `Không thể xóa thiết bị "${deviceId}".`,
+      );
       toast.error(parsed.message);
     } finally {
       setDeletingId(null);
@@ -335,7 +338,9 @@ export default function DevicesPage() {
       setTokenCopied(true);
       toast.success("Đã sao chép API token vào clipboard.");
     } catch {
-      toast.error("Trình duyệt chặn sao chép tự động, vui lòng bôi đen để copy.");
+      toast.error(
+        "Trình duyệt chặn sao chép tự động, vui lòng bôi đen để copy.",
+      );
     }
   };
 
@@ -350,7 +355,12 @@ export default function DevicesPage() {
     for (const field of CONFIG_FIELDS) {
       const raw = configForm[field.key].trim();
       const num = Number(raw);
-      if (raw === "" || !Number.isInteger(num) || num < field.min || num > field.max) {
+      if (
+        raw === "" ||
+        !Number.isInteger(num) ||
+        num < field.min ||
+        num > field.max
+      ) {
         setConfigError(
           `"${field.label}" phải là số nguyên trong khoảng ${field.min} – ${field.max} ${field.unit}.`,
         );
@@ -379,7 +389,10 @@ export default function DevicesPage() {
         toast(msg, { icon: "⚠️" });
       }
     } catch (err) {
-      const parsed = extractApiError(err, "Không thể cập nhật cấu hình thiết bị.");
+      const parsed = extractApiError(
+        err,
+        "Không thể cập nhật cấu hình thiết bị.",
+      );
       setConfigError(parsed.message);
       toast.error(parsed.message);
     } finally {
@@ -401,7 +414,9 @@ export default function DevicesPage() {
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 border border-secondary-soft text-xs uppercase hover:border-black transition-colors cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingDevices ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loadingDevices ? "animate-spin" : ""}`}
+            />
             Làm mới
           </button>
           <button
@@ -412,7 +427,11 @@ export default function DevicesPage() {
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-black text-white text-xs uppercase tracking-wide hover:bg-black/85 transition-colors cursor-pointer"
           >
-            {showCreateForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+            {showCreateForm ? (
+              <X className="w-3.5 h-3.5" />
+            ) : (
+              <Plus className="w-3.5 h-3.5" />
+            )}
             {showCreateForm ? "Đóng form" : "Thêm thiết bị"}
           </button>
         </>
@@ -436,7 +455,9 @@ export default function DevicesPage() {
               </button>
             </div>
             <p className="text-xs text-black">
-              Token này chỉ hiển thị <strong>MỘT LẦN DUY NHẤT</strong> (Backend chỉ lưu mã băm SHA-256). Hãy sao chép và nạp vào firmware ESP32-CAM ngay bây giờ.
+              Token này chỉ hiển thị <strong>MỘT LẦN DUY NHẤT</strong> (Backend
+              chỉ lưu mã băm SHA-256). Hãy sao chép và nạp vào firmware
+              ESP32-CAM ngay bây giờ.
             </p>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <code className="flex-1 bg-white border border-black px-3 py-2 text-xs font-mono break-all select-all">
@@ -447,7 +468,11 @@ export default function DevicesPage() {
                 onClick={() => void handleCopyToken()}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-black text-white text-xs uppercase tracking-wide hover:bg-black/85 cursor-pointer shrink-0"
               >
-                {tokenCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {tokenCopied ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
                 {tokenCopied ? "Đã sao chép" : "Sao chép"}
               </button>
             </div>
@@ -493,7 +518,9 @@ export default function DevicesPage() {
                 </label>
                 <select
                   value={newDeviceType}
-                  onChange={(e) => setNewDeviceType(e.target.value as DeviceType)}
+                  onChange={(e) =>
+                    setNewDeviceType(e.target.value as DeviceType)
+                  }
                   className="w-full border border-secondary px-3 py-2 text-sm bg-white focus:outline-none focus:border-black"
                 >
                   <option value="CONTROLLER">CONTROLLER (ESP32-DevKit)</option>
@@ -581,19 +608,27 @@ export default function DevicesPage() {
                   <th className="py-2.5 px-4 font-medium">Khu vực</th>
                   <th className="py-2.5 px-4 font-medium">Trạng thái</th>
                   <th className="py-2.5 px-4 font-medium">Hoạt động cuối</th>
-                  <th className="py-2.5 px-4 font-medium text-right">Thao tác</th>
+                  <th className="py-2.5 px-4 font-medium text-right">
+                    Thao tác
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {loadingDevices && devices.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-xs uppercase text-secondary">
+                    <td
+                      colSpan={7}
+                      className="py-10 text-center text-xs uppercase text-secondary"
+                    >
                       Đang tải danh sách thiết bị...
                     </td>
                   </tr>
                 ) : devices.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-xs uppercase text-secondary">
+                    <td
+                      colSpan={7}
+                      className="py-10 text-center text-xs uppercase text-secondary"
+                    >
                       Chưa có thiết bị nào được đăng ký.
                     </td>
                   </tr>
@@ -610,7 +645,9 @@ export default function DevicesPage() {
                           isSelectedCfg ? "bg-secondary-soft/20" : "bg-white"
                         }`}
                       >
-                        <td className="py-3 px-4 font-mono font-medium">{dev.device_id}</td>
+                        <td className="py-3 px-4 font-mono font-medium">
+                          {dev.device_id}
+                        </td>
                         <td className="py-3 px-4">{dev.device_name}</td>
                         <td className="py-3 px-4">
                           <span
@@ -623,7 +660,9 @@ export default function DevicesPage() {
                             {dev.device_type}
                           </span>
                         </td>
-                        <td className="py-3 px-4 font-mono text-secondary">{dev.zone_code}</td>
+                        <td className="py-3 px-4 font-mono text-secondary">
+                          {dev.zone_code}
+                        </td>
                         <td className="py-3 px-4">
                           <DeviceOnlineBadge status={dev.status} />
                         </td>
@@ -635,7 +674,9 @@ export default function DevicesPage() {
                             {dev.device_type === "CONTROLLER" && (
                               <button
                                 type="button"
-                                onClick={() => selectControllerForConfig(dev.device_id)}
+                                onClick={() =>
+                                  selectControllerForConfig(dev.device_id)
+                                }
                                 className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] uppercase border transition-colors cursor-pointer ${
                                   isSelectedCfg
                                     ? "border-black bg-black text-white"
@@ -652,7 +693,9 @@ export default function DevicesPage() {
                                 <button
                                   type="button"
                                   disabled={isDeleting}
-                                  onClick={() => void handleDeleteDevice(dev.device_id)}
+                                  onClick={() =>
+                                    void handleDeleteDevice(dev.device_id)
+                                  }
                                   className="px-2.5 py-1 text-[11px] uppercase border border-highlight bg-highlight text-white hover:opacity-90 disabled:opacity-50 cursor-pointer"
                                 >
                                   {isDeleting ? "Đang xóa..." : "Xác nhận xóa"}
@@ -669,7 +712,9 @@ export default function DevicesPage() {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => setConfirmDeleteId(dev.device_id)}
+                                onClick={() =>
+                                  setConfirmDeleteId(dev.device_id)
+                                }
                                 title={`Xóa thiết bị ${dev.device_id}`}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] uppercase border border-secondary-soft text-highlight hover:border-highlight hover:bg-highlight/10 transition-colors cursor-pointer"
                               >
@@ -716,7 +761,7 @@ export default function DevicesPage() {
                 >
                   {controllers.map((c) => (
                     <option key={c.device_id} value={c.device_id}>
-                      {c.device_id} — {c.device_name}
+                      {c.device_id} - {c.device_name}
                     </option>
                   ))}
                 </select>
@@ -737,7 +782,9 @@ export default function DevicesPage() {
               {loadedConfig && loadedConfig.device_id === selectedConfigId && (
                 <div className="text-[11px] text-secondary">
                   Cập nhật cấu hình gần nhất:{" "}
-                  <span className="text-black">{formatDateTime(loadedConfig.updated_at)}</span>
+                  <span className="text-black">
+                    {formatDateTime(loadedConfig.updated_at)}
+                  </span>
                 </div>
               )}
 
@@ -835,7 +882,9 @@ export default function DevicesPage() {
                   className="inline-flex items-center gap-2 px-5 py-2.5 bg-black text-white text-xs uppercase tracking-wider font-medium hover:bg-black/85 disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   <Save className="w-4 h-4" />
-                  {configSaving ? "Đang lưu & đẩy MQTT..." : "Lưu & đồng bộ xuống ESP32"}
+                  {configSaving
+                    ? "Đang lưu & đẩy MQTT..."
+                    : "Lưu & đồng bộ xuống ESP32"}
                 </button>
               </div>
             </form>

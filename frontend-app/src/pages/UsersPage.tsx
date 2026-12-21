@@ -1,12 +1,4 @@
-import {
-  Lock,
-  Pencil,
-  Plus,
-  RefreshCw,
-  Shield,
-  Unlock,
-  X,
-} from "lucide-react";
+import { Lock, Pencil, Plus, RefreshCw, Shield, Unlock, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
 import {
@@ -52,10 +44,8 @@ export default function UsersPage() {
 
   // Edit User State
   const [editingUser, setEditingUser] = useState<AdminUserItem | null>(null);
-  const [editFullName, setEditFullName] = useState("");
   const [editRole, setEditRole] = useState<UserRole>("OPERATOR");
   const [editIsActive, setEditIsActive] = useState(true);
-  const [editPassword, setEditPassword] = useState("");
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -68,7 +58,10 @@ export default function UsersPage() {
       setUsers(res.items);
       setError(null);
     } catch (err) {
-      const parsed = extractApiError(err, "Không thể tải danh sách người dùng.");
+      const parsed = extractApiError(
+        err,
+        "Không thể tải danh sách người dùng.",
+      );
       setError(parsed.message);
     } finally {
       setLoading(false);
@@ -86,7 +79,10 @@ export default function UsersPage() {
       })
       .catch((err) => {
         if (cancelled) return;
-        const parsed = extractApiError(err, "Không thể tải danh sách người dùng.");
+        const parsed = extractApiError(
+          err,
+          "Không thể tải danh sách người dùng.",
+        );
         setError(parsed.message);
       })
       .finally(() => {
@@ -99,10 +95,8 @@ export default function UsersPage() {
 
   const startEditing = (target: AdminUserItem) => {
     setEditingUser(target);
-    setEditFullName(target.full_name);
     setEditRole(target.role);
     setEditIsActive(target.is_active);
-    setEditPassword("");
     setEditError(null);
   };
 
@@ -136,7 +130,9 @@ export default function UsersPage() {
         full_name: fullName,
         role: newRole,
       });
-      toast.success(`Đã tạo tài khoản "${created.username}" (${created.role}).`);
+      toast.success(
+        `Đã tạo tài khoản "${created.username}" (${created.role}).`,
+      );
       setNewUsername("");
       setNewFullName("");
       setNewPassword("");
@@ -144,7 +140,10 @@ export default function UsersPage() {
       setShowCreateForm(false);
       await loadUsers();
     } catch (err) {
-      const parsed = extractApiError(err, "Không thể tạo tài khoản người dùng.");
+      const parsed = extractApiError(
+        err,
+        "Không thể tạo tài khoản người dùng.",
+      );
       const msg = userErrorToVietnamese(parsed.code, parsed.message);
       setCreateError(msg);
       toast.error(msg);
@@ -158,21 +157,9 @@ export default function UsersPage() {
     if (!editingUser) return;
     setEditError(null);
 
-    const fullName = editFullName.trim();
-    if (!fullName || fullName.length > 100) {
-      setEditError("Họ tên bắt buộc nhập (tối đa 100 ký tự).");
-      return;
-    }
-    if (editPassword.length > 0 && editPassword.length < 6) {
-      setEditError("Mật khẩu mới phải có ít nhất 6 ký tự (hoặc để trống nếu không đổi).");
-      return;
-    }
-
     const payload: UpdateUserRequest = {
-      full_name: fullName,
       role: editRole,
       is_active: editIsActive,
-      ...(editPassword.length > 0 ? { password: editPassword } : {}),
     };
 
     setSavingEdit(true);
@@ -208,7 +195,10 @@ export default function UsersPage() {
       }
       await loadUsers();
     } catch (err) {
-      const parsed = extractApiError(err, "Không thể cập nhật trạng thái tài khoản.");
+      const parsed = extractApiError(
+        err,
+        "Không thể cập nhật trạng thái tài khoản.",
+      );
       const msg = userErrorToVietnamese(parsed.code, parsed.message);
       toast.error(msg);
     } finally {
@@ -216,7 +206,9 @@ export default function UsersPage() {
     }
   };
 
-  const activeAdminCount = users.filter((u) => u.role === "ADMIN" && u.is_active).length;
+  const activeAdminCount = users.filter(
+    (u) => u.role === "ADMIN" && u.is_active,
+  ).length;
 
   return (
     <PageContainer
@@ -232,7 +224,9 @@ export default function UsersPage() {
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 border border-secondary-soft text-xs uppercase hover:border-black transition-colors cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+            />
             Làm mới
           </button>
           <button
@@ -243,7 +237,11 @@ export default function UsersPage() {
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-black text-white text-xs uppercase tracking-wide hover:bg-black/85 transition-colors cursor-pointer"
           >
-            {showCreateForm ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+            {showCreateForm ? (
+              <X className="w-3.5 h-3.5" />
+            ) : (
+              <Plus className="w-3.5 h-3.5" />
+            )}
             {showCreateForm ? "Đóng form" : "Thêm người dùng"}
           </button>
         </>
@@ -253,11 +251,15 @@ export default function UsersPage() {
         {/* Summary Strip */}
         <div className="border-t border-l border-secondary-soft grid grid-cols-1 sm:grid-cols-3">
           <div className="p-4 grid-border">
-            <div className="text-[11px] uppercase text-secondary">Tổng tài khoản</div>
+            <div className="text-[11px] uppercase text-secondary">
+              Tổng tài khoản
+            </div>
             <div className="text-2xl font-medium mt-1">{users.length}</div>
           </div>
           <div className="p-4 grid-border">
-            <div className="text-[11px] uppercase text-secondary">ADMIN đang hoạt động</div>
+            <div className="text-[11px] uppercase text-secondary">
+              ADMIN đang hoạt động
+            </div>
             <div className="text-2xl font-medium mt-1">{activeAdminCount}</div>
           </div>
           <div className="p-4 grid-border">
@@ -335,7 +337,9 @@ export default function UsersPage() {
                   onChange={(e) => setNewRole(e.target.value as UserRole)}
                   className="w-full border border-secondary px-3 py-2 text-sm bg-white focus:outline-none focus:border-black"
                 >
-                  <option value="OPERATOR">OPERATOR (Giám sát & Điều khiển)</option>
+                  <option value="OPERATOR">
+                    OPERATOR (Giám sát & Điều khiển)
+                  </option>
                   <option value="ADMIN">ADMIN (Toàn quyền quản trị)</option>
                 </select>
               </div>
@@ -374,7 +378,7 @@ export default function UsersPage() {
           >
             <div className="flex items-center justify-between border-b border-secondary-soft pb-3">
               <h2 className="text-xs font-semibold uppercase tracking-wide">
-                Chỉnh sửa tài khoản #{editingUser.user_id} —{" "}
+                Chỉnh sửa tài khoản #{editingUser.user_id} -{" "}
                 <span className="font-mono">{editingUser.username}</span>
               </h2>
               <button
@@ -387,21 +391,7 @@ export default function UsersPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div>
-                <label className="block text-[11px] uppercase text-secondary mb-1.5">
-                  Họ và tên
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={100}
-                  value={editFullName}
-                  onChange={(e) => setEditFullName(e.target.value)}
-                  className="w-full border border-secondary px-3 py-2 text-sm focus:outline-none focus:border-black"
-                />
-              </div>
-
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-[11px] uppercase text-secondary mb-1.5">
                   Vai trò
@@ -428,20 +418,6 @@ export default function UsersPage() {
                   <option value="active">Đang hoạt động</option>
                   <option value="inactive">Đã khóa (vô hiệu hóa)</option>
                 </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] uppercase text-secondary mb-1.5">
-                  Đổi mật khẩu mới (tuỳ chọn)
-                </label>
-                <input
-                  type="password"
-                  autoComplete="new-password"
-                  value={editPassword}
-                  onChange={(e) => setEditPassword(e.target.value)}
-                  placeholder="Để trống nếu không đổi"
-                  className="w-full border border-secondary px-3 py-2 text-sm focus:outline-none focus:border-black"
-                />
               </div>
             </div>
 
@@ -493,13 +469,19 @@ export default function UsersPage() {
             <tbody>
               {loading && users.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-xs uppercase text-secondary">
+                  <td
+                    colSpan={7}
+                    className="py-10 text-center text-xs uppercase text-secondary"
+                  >
                     Đang tải danh sách người dùng...
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-xs uppercase text-secondary">
+                  <td
+                    colSpan={7}
+                    className="py-10 text-center text-xs uppercase text-secondary"
+                  >
                     Chưa có tài khoản nào.
                   </td>
                 </tr>
@@ -516,7 +498,9 @@ export default function UsersPage() {
                         isEditing ? "bg-secondary-soft/20" : "bg-white"
                       }`}
                     >
-                      <td className="py-3 px-4 font-mono text-secondary">#{u.user_id}</td>
+                      <td className="py-3 px-4 font-mono text-secondary">
+                        #{u.user_id}
+                      </td>
                       <td className="py-3 px-4 font-mono font-medium">
                         {u.username}{" "}
                         {isSelf && (

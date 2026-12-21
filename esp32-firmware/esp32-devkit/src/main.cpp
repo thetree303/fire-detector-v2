@@ -1,22 +1,28 @@
 #include <Arduino.h>
+#include <DHT.h>
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <WiFiManager.h>
 #include <esp_idf_version.h>
 #include <esp_task_wdt.h>
 #include <limits.h>
+#include <math.h>
 #include <stdint.h>
+#include <time.h>
 #include "secrets.h"
 
 // ============== 1. CẤU HÌNH CHÂN GPIO (CHỈ DÙNG ADC1 CHO CẢM BIẾN) ==============
 #define PIN_FLAME         34  // ADC1_CH6: Cảm biến lửa hồng ngoại (active-low)
-#define PIN_SMOKE         35  // ADC1_CH7: Cảm biến khói MQ-2 (qua cầu phân áp <= 3.3V)
 #define PIN_GAS           32  // ADC1_CH4: Cảm biến khí gas MQ-6 (qua cầu phân áp <= 3.3V)
+#define PIN_DHT           4   // 1-Wire Digital: Cảm biến nhiệt độ & độ ẩm DHT11 (chỉ giám sát môi trường)
+#define DHTTYPE           DHT11
 
 #define PIN_PUMP          26  // Điều khiển Relay máy bơm nước (active-HIGH)
 #define PIN_BUZZER        27  // Điều khiển còi báo động
-#define PIN_LED           25  // Đèn LED báo trạng thái
+#define PIN_LED           25  // Đèn LED báo cảnh báo cháy/gas
+#define PIN_SYS_LED       2   // Đèn LED xanh có sẵn trên bo ESP32 báo trạng thái hệ thống & mạng
 #define PIN_SILENCE_BTN   33  // Nút nhấn vật lý: nhấn nhanh tắt còi / giữ 5s (NORMAL) mở cấu hình WiFi
 
 #define FLAME_ACTIVE_LOW  1   // Đảo 4095 - raw để quy ước chung: số càng cao = càng nguy hiểm
@@ -35,8 +41,9 @@ const char* const TOPIC_CONFIG        = "fire/" DEVICE_ID "/config";
 const char* const LWT_OFFLINE_PAYLOAD = "{\"v\":1,\"online\":false}";
 const char* const NVS_NAMESPACE       = "fire_cfg";
 
-const unsigned long SAMPLE_INTERVAL_MS  = 1000;   // Chu kỳ đọc cảm biến 1 giây
-const unsigned long MQ_WARMUP_MS        = 60000;  // 60s làm nóng MQ-2 / MQ-6 lúc mới cấp nguồn
+const unsigned long SAMPLE_INTERVAL_MS  = 1000;   // Chu kỳ đọc cảm biến an toàn (lửa/gas) 1 giây
+const unsigned long DHT_INTERVAL_MS     = 2000;   // Chu kỳ đọc DHT11 tối thiểu 2 giây (giám sát môi trường)
+const unsigned long MQ_WARMUP_MS        = 60000;  // 60s làm nóng MQ-6 lúc mới cấp nguồn
 const unsigned long BTN_DEBOUNCE_MS     = 50;     // Chống dội nút nhấn 50 ms
 const unsigned long BTN_WIFI_HOLD_MS    = 5000;   // Giữ nút 5s ở trạng thái NORMAL -> mở AP cấu hình WiFi
 const unsigned long WIFI_RETRY_MS       = 10000;  // Thử nối lại WiFi mỗi 10s (non-blocking)
@@ -46,27 +53,24 @@ const uint32_t      WDT_TIMEOUT_SEC     = 10;     // Watchdog phần cứng 10 g
 const uint16_t      WIFI_CONNECT_TO_SEC = 5;      // Timeout kết nối WiFi lúc boot (< WDT 10s)
 const uint16_t      WIFI_PORTAL_TO_SEC  = 180;    // Tự đóng AP cấu hình sau 3 phút nếu không thao tác
 const uint16_t      MQTT_KEEPALIVE_SEC  = 30;     // MQTT keepalive 30s
-const uint16_t      MQTT_SOCK_TO_SEC    = 2;      // Socket timeout 2s (< WDT 10s để không bị reset)
+const uint16_t      MQTT_SOCK_TO_SEC    = 5;      // Socket/TLS timeout 5s (đủ cho mTLS RSA và vẫn < WDT 10s)
 const int           WARN_CYCLES         = 3;      // 3 giây khói/gas vượt ngưỡng -> WARNING
 const int           CLEAR_CYCLES        = 5;      // 5 giây dưới 90% ngưỡng -> an toàn trở lại
 
 // Giá trị mặc định & khoảng kiểm tra an toàn cho cấu hình (đồng bộ qua retained MQTT fire/{id}/config & NVS)
 const int DEFAULT_FLAME_THRESHOLD = 2500;
-const int DEFAULT_SMOKE_THRESHOLD = 2000;
 const int DEFAULT_GAS_THRESHOLD   = 2200;
 const int DEFAULT_CONFIRM_CYCLES  = 5;
 const int DEFAULT_MAX_PUMP_SEC    = 60;
 const int DEFAULT_PUMP_HOLD_SEC   = 5;
 
 const int MIN_FLAME_THRESHOLD = 500,  MAX_FLAME_THRESHOLD = 4000;
-const int MIN_SMOKE_THRESHOLD = 300,  MAX_SMOKE_THRESHOLD = 4000;
 const int MIN_GAS_THRESHOLD   = 300,  MAX_GAS_THRESHOLD   = 4000;
 const int MIN_CONFIRM_CYCLES  = 3,    MAX_CONFIRM_CYCLES  = 20;
 const int MIN_MAX_PUMP_SEC    = 5,    MAX_MAX_PUMP_SEC    = 300;
 const int MIN_PUMP_HOLD_SEC   = 0,    MAX_PUMP_HOLD_SEC   = 60;
 
 int cfgFlameThreshold = DEFAULT_FLAME_THRESHOLD;
-int cfgSmokeThreshold = DEFAULT_SMOKE_THRESHOLD;
 int cfgGasThreshold   = DEFAULT_GAS_THRESHOLD;
 int cfgConfirmCycles  = DEFAULT_CONFIRM_CYCLES; // 5 giây liên tiếp -> ALARM_FIRE / ALARM_GAS
 int cfgMaxPumpSec     = DEFAULT_MAX_PUMP_SEC;   // Bơm tự động chạy tối đa 60s liên tục thì tự ngắt bảo vệ
@@ -76,17 +80,20 @@ int cfgPumpHoldSec    = DEFAULT_PUMP_HOLD_SEC;  // Giữ bơm thêm 5s sau khi t
 enum SystemState { STATE_NORMAL = 0, STATE_WARNING, STATE_ALARM_GAS, STATE_ALARM_FIRE };
 enum PumpMode    { PUMP_OFF = 0, PUMP_AUTO, PUMP_MANUAL };
 
-Preferences  prefs;
-WiFiManager  wm;
-WiFiClient   wifiClient;
-PubSubClient mqttClient(wifiClient);
+DHT              dht(PIN_DHT, DHTTYPE);
+Preferences      prefs;
+WiFiManager      wm;
+WiFiClientSecure secureClient;
+PubSubClient     mqttClient(secureClient);
 
 SystemState systemState = STATE_NORMAL;
 PumpMode    pumpMode    = PUMP_OFF;
 
-int  flameVal = 0, smokeVal = 0, gasVal = 0;
-int  flameBreach = 0, smokeBreach = 0, gasBreach = 0;
-int  flameClear = CLEAR_CYCLES, smokeClear = CLEAR_CYCLES, gasClear = CLEAR_CYCLES;
+int   flameVal = 0, gasVal = 0;
+int   flameBreach = 0, gasBreach = 0;
+int   flameClear = CLEAR_CYCLES, gasClear = CLEAR_CYCLES;
+float tempVal = 0.0f, humVal = 0.0f;
+bool  dhtValid = false;
 
 bool mqWarmup          = true;
 bool alarmSilenced     = false;
@@ -98,6 +105,7 @@ int  autoPumpRunSec    = 0;
 
 unsigned long bootMs            = 0;
 unsigned long lastSampleMs      = 0;
+unsigned long lastDhtMs         = 0;
 unsigned long lastTelemetryMs   = 0;
 unsigned long lastStatusMs      = 0;
 unsigned long lastWifiRetryMs   = 0;
@@ -106,6 +114,8 @@ unsigned long manualPumpStartMs = 0;
 unsigned long manualPumpDurMs   = 0;
 
 bool          wifiConnected       = false;
+bool          ntpRequested        = false;
+bool          ntpSynced           = false;
 bool          btnLastRaw          = true;
 bool          btnStable           = true;
 bool          btnLongPressHandled = false;
@@ -127,11 +137,21 @@ bool isAlarmOn() { return (systemState == STATE_ALARM_FIRE || systemState == STA
 
 void sendTelemetry(unsigned long now) {
   lastTelemetryMs = now;
-  char buf[256];
+  char tempStr[16];
+  char humStr[16];
+  if (dhtValid) {
+    snprintf(tempStr, sizeof(tempStr), "%.1f", tempVal);
+    snprintf(humStr, sizeof(humStr), "%.1f", humVal);
+  } else {
+    strcpy(tempStr, "null");
+    strcpy(humStr, "null");
+  }
+
+  char buf[288];
   snprintf(buf, sizeof(buf),
-           "{\"v\":1,\"flame\":%d,\"smoke\":%d,\"gas\":%d,\"system_state\":\"%s\","
+           "{\"v\":1,\"flame\":%d,\"gas\":%d,\"temperature\":%s,\"humidity\":%s,\"system_state\":\"%s\","
            "\"pump_on\":%s,\"alarm_on\":%s,\"mq_warmup\":%s,\"pump_limit\":%s}",
-           flameVal, smokeVal, gasVal, stateToStr(systemState),
+           flameVal, gasVal, tempStr, humStr, stateToStr(systemState),
            isPumpOn() ? "true" : "false", isAlarmOn() ? "true" : "false",
            mqWarmup ? "true" : "false", pumpLimitReached ? "true" : "false");
 
@@ -145,8 +165,8 @@ void sendTelemetry(unsigned long now) {
 void sendEvent() {
   char buf[192];
   snprintf(buf, sizeof(buf),
-           "{\"v\":1,\"system_state\":\"%s\",\"flame\":%d,\"smoke\":%d,\"gas\":%d,\"pump_on\":%s}",
-           stateToStr(systemState), flameVal, smokeVal, gasVal, isPumpOn() ? "true" : "false");
+           "{\"v\":1,\"system_state\":\"%s\",\"flame\":%d,\"gas\":%d,\"pump_on\":%s}",
+           stateToStr(systemState), flameVal, gasVal, isPumpOn() ? "true" : "false");
 
   if (mqttClient.connected()) {
     mqttClient.publish(TOPIC_EVENT, buf, false);
@@ -228,16 +248,30 @@ void maintainNetwork(unsigned long now) {
     Serial.println(WiFi.localIP().toString().c_str());
   }
 
+  // BẮT BUỘC: đồng bộ thời gian NTP (non-blocking) trước khi bắt tay TLS để kiểm tra hạn chứng thư
+  if (!ntpSynced) {
+    if (!ntpRequested) {
+      ntpRequested = true;
+      configTime(0, 0, "pool.ntp.org", "time.google.com");
+      Serial.println("[NTP] Dang dong bo thoi gian (non-blocking) truoc khi ket noi MQTTS...");
+    }
+    if (time(nullptr) < 1700000000L) {
+      return;
+    }
+    ntpSynced = true;
+    Serial.println("[NTP] Da dong bo thoi gian -> San sang ket noi MQTTS (mTLS)");
+  }
+
   if (!mqttClient.connected()) {
     if (lastMqttAttemptMs == 0 || (now - lastMqttAttemptMs) >= MQTT_RECONNECT_MS) {
       lastMqttAttemptMs = now;
       esp_task_wdt_reset();
 
-      // cleanSession = true, LWT retained trên fire/{id}/status (QoS 1)
+      // Xác thực 2 chiều mTLS (use_identity_as_username = true trên cổng 8883 -> không cần gửi mật khẩu tĩnh)
       bool ok = mqttClient.connect(
         DEVICE_ID,
-        MQTT_USER,
-        MQTT_PASS,
+        nullptr,
+        nullptr,
         TOPIC_STATUS,
         1,
         true,
@@ -302,22 +336,34 @@ void checkSensorsAndSafety(unsigned long now) {
   const bool prevPump  = isPumpOn();
   const bool prevAlarm = isAlarmOn();
 
-  // 1. Đọc trung bình 5 mẫu trên 3 kênh ADC1
+  // 1. Đọc trung bình 5 mẫu trên 2 kênh an toàn ADC1 (Lửa & Gas)
   flameVal = readSensorAvg(PIN_FLAME, FLAME_ACTIVE_LOW != 0);
-  smokeVal = readSensorAvg(PIN_SMOKE, false);
   gasVal   = readSensorAvg(PIN_GAS,   false);
   mqWarmup = ((now - bootMs) < MQ_WARMUP_MS);
 
+  // Đọc DHT11 mỗi 2 giây (chỉ bổ trợ giám sát môi trường, không dùng kích hoạt báo động)
+  if (lastDhtMs == 0 || (now - lastDhtMs) >= DHT_INTERVAL_MS) {
+    lastDhtMs = now;
+    const float t = dht.readTemperature();
+    const float h = dht.readHumidity();
+    if (!isnan(t) && !isnan(h)) {
+      tempVal  = t;
+      humVal   = h;
+      dhtValid = true;
+    } else {
+      dhtValid = false;
+    }
+  }
+
   // 2. Cập nhật bộ đếm vượt ngưỡng & hồi phục (< 90% ngưỡng)
   updateCounter(flameVal, cfgFlameThreshold, false,    flameBreach, flameClear);
-  updateCounter(smokeVal, cfgSmokeThreshold, mqWarmup, smokeBreach, smokeClear);
   updateCounter(gasVal,   cfgGasThreshold,   mqWarmup, gasBreach,   gasClear);
 
   const bool flameConfirmed = (flameBreach >= cfgConfirmCycles);
   const bool gasConfirmed   = (!mqWarmup && gasBreach >= cfgConfirmCycles);
-  const bool earlyWarn      = (!mqWarmup && (smokeBreach >= WARN_CYCLES || gasBreach >= WARN_CYCLES));
+  const bool earlyWarn      = (!mqWarmup && gasBreach >= WARN_CYCLES);
   const bool flameSafe      = (flameClear >= CLEAR_CYCLES);
-  const bool allSafe        = flameSafe && (mqWarmup || (smokeClear >= CLEAR_CYCLES && gasClear >= CLEAR_CYCLES));
+  const bool allSafe        = flameSafe && (mqWarmup || gasClear >= CLEAR_CYCLES);
 
   // 3. Máy trạng thái phát hiện cháy 4 trạng thái (NORMAL / WARNING / ALARM_GAS / ALARM_FIRE)
   switch (systemState) {
@@ -392,6 +438,25 @@ void checkSensorsAndSafety(unsigned long now) {
 }
 
 // ============== 6. CẬP NHẬT ĐẦU RA GPIO, LỆNH TỪ XA & NÚT NHẤN ==============
+// Tính trạng thái đèn LED hệ thống & mạng (GPIO2) theo thứ tự ưu tiên (non-blocking)
+bool computeSystemLedState(unsigned long now) {
+  // 1. Đang mở AP cấu hình WiFi (FireDetector-Setup): nháy kép (2 nháy 100ms mỗi 1.5s)
+  if (wm.getConfigPortalActive()) {
+    const unsigned long phase = now % 1500UL;
+    return (phase < 100UL) || (phase >= 220UL && phase < 320UL);
+  }
+  // 2. Đang làm nóng cảm biến khí MQ-2/MQ-6 (60s đầu): nháy đều chậm (0.5s sáng / 0.5s tắt)
+  if (mqWarmup) {
+    return ((now / 500UL) % 2UL) == 0;
+  }
+  // 3. Đã kết nối WiFi + NTP + MQTTS và hết warmup: sáng liên tục (Online)
+  if (WiFi.status() == WL_CONNECTED && ntpSynced && mqttClient.connected()) {
+    return true;
+  }
+  // 4. Mất kết nối WiFi hoặc MQTTS (Offline): chớp ngắn 100ms mỗi 1.5s
+  return (now % 1500UL) < 100UL;
+}
+
 void updateOutputs(unsigned long now) {
   // Tự ngắt bơm tay chính xác bằng millis() kể cả khi mất WiFi
   if (pumpMode == PUMP_MANUAL && (now - manualPumpStartMs) >= manualPumpDurMs) {
@@ -407,6 +472,7 @@ void updateOutputs(unsigned long now) {
   else if (systemState == STATE_ALARM_GAS) ledOn = ((now / 125UL) % 2UL) == 0; // Nháy nhanh 4 Hz
   else if (systemState == STATE_WARNING)   ledOn = ((now / 500UL) % 2UL) == 0; // Nháy chậm 1 Hz
   digitalWrite(PIN_LED, ledOn ? HIGH : LOW);
+  digitalWrite(PIN_SYS_LED, computeSystemLedState(now) ? HIGH : LOW);
 }
 
 const char* executeRemoteCommand(const char* cmdType, int durationSec, unsigned long now) {
@@ -451,9 +517,8 @@ bool isInRange(int val, int minVal, int maxVal) {
   return val >= minVal && val <= maxVal;
 }
 
-bool isValidConfig(int flame, int smoke, int gas, int confirm, int maxPump, int pumpHold) {
+bool isValidConfig(int flame, int gas, int confirm, int maxPump, int pumpHold) {
   return isInRange(flame,   MIN_FLAME_THRESHOLD, MAX_FLAME_THRESHOLD) &&
-         isInRange(smoke,   MIN_SMOKE_THRESHOLD, MAX_SMOKE_THRESHOLD) &&
          isInRange(gas,     MIN_GAS_THRESHOLD,   MAX_GAS_THRESHOLD) &&
          isInRange(confirm, MIN_CONFIRM_CYCLES,  MAX_CONFIRM_CYCLES) &&
          isInRange(maxPump, MIN_MAX_PUMP_SEC,    MAX_MAX_PUMP_SEC) &&
@@ -463,7 +528,6 @@ bool isValidConfig(int flame, int smoke, int gas, int confirm, int maxPump, int 
 void loadConfigFromNvs() {
   // Luôn khởi tạo từ mặc định an toàn (KHÔNG BAO GIỜ khôi phục trạng thái pump_on từ NVS)
   cfgFlameThreshold = DEFAULT_FLAME_THRESHOLD;
-  cfgSmokeThreshold = DEFAULT_SMOKE_THRESHOLD;
   cfgGasThreshold   = DEFAULT_GAS_THRESHOLD;
   cfgConfirmCycles  = DEFAULT_CONFIRM_CYCLES;
   cfgMaxPumpSec     = DEFAULT_MAX_PUMP_SEC;
@@ -475,7 +539,6 @@ void loadConfigFromNvs() {
   }
 
   const int flame   = prefs.getInt("flame_thr", DEFAULT_FLAME_THRESHOLD);
-  const int smoke   = prefs.getInt("smoke_thr", DEFAULT_SMOKE_THRESHOLD);
   const int gas     = prefs.getInt("gas_thr",   DEFAULT_GAS_THRESHOLD);
   const int confirm = prefs.getInt("confirm_n", DEFAULT_CONFIRM_CYCLES);
   const int maxPump = prefs.getInt("max_pump",  DEFAULT_MAX_PUMP_SEC);
@@ -483,7 +546,6 @@ void loadConfigFromNvs() {
   prefs.end();
 
   if (isInRange(flame,   MIN_FLAME_THRESHOLD, MAX_FLAME_THRESHOLD)) cfgFlameThreshold = flame;
-  if (isInRange(smoke,   MIN_SMOKE_THRESHOLD, MAX_SMOKE_THRESHOLD)) cfgSmokeThreshold = smoke;
   if (isInRange(gas,     MIN_GAS_THRESHOLD,   MAX_GAS_THRESHOLD))   cfgGasThreshold   = gas;
   if (isInRange(confirm, MIN_CONFIRM_CYCLES,  MAX_CONFIRM_CYCLES))  cfgConfirmCycles  = confirm;
   if (isInRange(maxPump, MIN_MAX_PUMP_SEC,    MAX_MAX_PUMP_SEC))    cfgMaxPumpSec     = maxPump;
@@ -491,8 +553,8 @@ void loadConfigFromNvs() {
 
   char logBuf[192];
   snprintf(logBuf, sizeof(logBuf),
-           "[CFG] Nap tu NVS: flame=%d smoke=%d gas=%d confirm=%d maxPump=%d hold=%d",
-           cfgFlameThreshold, cfgSmokeThreshold, cfgGasThreshold,
+           "[CFG] Nap tu NVS: flame=%d gas=%d confirm=%d maxPump=%d hold=%d",
+           cfgFlameThreshold, cfgGasThreshold,
            cfgConfirmCycles, cfgMaxPumpSec, cfgPumpHoldSec);
   Serial.println(logBuf);
 }
@@ -503,7 +565,6 @@ bool saveConfigToNvs() {
     return false;
   }
   prefs.putInt("flame_thr", cfgFlameThreshold);
-  prefs.putInt("smoke_thr", cfgSmokeThreshold);
   prefs.putInt("gas_thr",   cfgGasThreshold);
   prefs.putInt("confirm_n", cfgConfirmCycles);
   prefs.putInt("max_pump",  cfgMaxPumpSec);
@@ -769,7 +830,6 @@ struct ParsedConfig {
   bool typeError  = false;
   bool hasV       = false; int v       = 0;
   bool hasFlame   = false; int flame   = 0;
-  bool hasSmoke   = false; int smoke   = 0;
   bool hasGas     = false; int gas     = 0;
   bool hasConfirm = false; int confirm = 0;
   bool hasMaxPump = false; int maxPump = 0;
@@ -791,7 +851,6 @@ bool onConfigField(const char* key, const char*& p, void* ctx) {
   ParsedConfig* c = (ParsedConfig*)ctx;
   if (strcmp(key, "v") == 0)                     return parseConfigIntField(p, c->hasV,       c->v,       c->typeError);
   if (strcmp(key, "flame_trigger_level") == 0)   return parseConfigIntField(p, c->hasFlame,   c->flame,   c->typeError);
-  if (strcmp(key, "smoke_threshold") == 0)       return parseConfigIntField(p, c->hasSmoke,   c->smoke,   c->typeError);
   if (strcmp(key, "gas_threshold") == 0)         return parseConfigIntField(p, c->hasGas,     c->gas,     c->typeError);
   if (strcmp(key, "confirm_cycles_n") == 0)      return parseConfigIntField(p, c->hasConfirm, c->confirm, c->typeError);
   if (strcmp(key, "max_pump_duration_sec") == 0) return parseConfigIntField(p, c->hasMaxPump, c->maxPump, c->typeError);
@@ -803,16 +862,15 @@ void handleConfigMessage(const char* payload) {
   ParsedConfig cfg;
   if (!parseJsonObject(payload, onConfigField, &cfg) ||
       cfg.typeError || !cfg.hasV || cfg.v != 1 ||
-      !cfg.hasFlame || !cfg.hasSmoke || !cfg.hasGas ||
+      !cfg.hasFlame || !cfg.hasGas ||
       !cfg.hasConfirm || !cfg.hasMaxPump || !cfg.hasHold ||
-      !isValidConfig(cfg.flame, cfg.smoke, cfg.gas, cfg.confirm, cfg.maxPump, cfg.hold)) {
+      !isValidConfig(cfg.flame, cfg.gas, cfg.confirm, cfg.maxPump, cfg.hold)) {
     Serial.println("[CFG] Bo qua cau hinh MQTT khong hop le hoac ngoai nguong an toan");
     return;
   }
 
   const bool changed =
     cfg.flame   != cfgFlameThreshold ||
-    cfg.smoke   != cfgSmokeThreshold ||
     cfg.gas     != cfgGasThreshold ||
     cfg.confirm != cfgConfirmCycles ||
     cfg.maxPump != cfgMaxPumpSec ||
@@ -824,7 +882,6 @@ void handleConfigMessage(const char* payload) {
   }
 
   cfgFlameThreshold = cfg.flame;
-  cfgSmokeThreshold = cfg.smoke;
   cfgGasThreshold   = cfg.gas;
   cfgConfirmCycles  = cfg.confirm;
   cfgMaxPumpSec     = cfg.maxPump;
@@ -833,9 +890,9 @@ void handleConfigMessage(const char* payload) {
   const bool saved = saveConfigToNvs();
   char logBuf[224];
   snprintf(logBuf, sizeof(logBuf),
-           "[CFG] Cap nhat%s: flame=%d smoke=%d gas=%d confirm=%d maxPump=%d hold=%d",
+           "[CFG] Cap nhat%s: flame=%d gas=%d confirm=%d maxPump=%d hold=%d",
            saved ? " & luu NVS" : " (RAM only)",
-           cfgFlameThreshold, cfgSmokeThreshold, cfgGasThreshold,
+           cfgFlameThreshold, cfgGasThreshold,
            cfgConfirmCycles, cfgMaxPumpSec, cfgPumpHoldSec);
   Serial.println(logBuf);
 }
@@ -911,12 +968,15 @@ void setup() {
   pinMode(PIN_LED, OUTPUT);
   digitalWrite(PIN_LED, LOW);
 
+  pinMode(PIN_SYS_LED, OUTPUT);
+  digitalWrite(PIN_SYS_LED, LOW);
+
   pinMode(PIN_SILENCE_BTN, INPUT_PULLUP);
 
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_FLAME, ADC_11db);
-  analogSetPinAttenuation(PIN_SMOKE, ADC_11db);
   analogSetPinAttenuation(PIN_GAS,   ADC_11db);
+  dht.begin();
 
   Serial.begin(115200);
   loadConfigFromNvs();
@@ -947,6 +1007,12 @@ void setup() {
     Serial.println(WIFI_AP_NAME);
   }
   esp_task_wdt_reset();
+
+  // Cấu hình TLS xác thực 2 chiều (mTLS) - TUYỆT ĐỐI không gọi setInsecure()
+  secureClient.setCACert(CA_CERT);
+  secureClient.setCertificate(DEVICE_CERT);
+  secureClient.setPrivateKey(DEVICE_KEY);
+  secureClient.setTimeout(MQTT_SOCK_TO_SEC);
 
   mqttClient.setServer(MQTT_HOST, MQTT_PORT);
   mqttClient.setKeepAlive(MQTT_KEEPALIVE_SEC);

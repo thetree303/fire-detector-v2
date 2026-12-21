@@ -1,6 +1,6 @@
 # 05. BACKEND REST API, REMOTE CONTROL & BACKGROUND TIMERS
 
-_(Streamlined NestJS Monolith Specification — see MQTT/FCM contracts in `docs/01_CONTRACTS_MQTT_AND_FCM.md` and DB Schema in `docs/04_DATABASE_SCHEMA.md`)_
+_(Streamlined NestJS Monolith Specification - see MQTT/FCM contracts in `docs/01_CONTRACTS_MQTT_AND_FCM.md` and DB Schema in `docs/04_DATABASE_SCHEMA.md`)_
 
 ---
 
@@ -21,39 +21,41 @@ All `/api/*` routes return JSON (`{"error": {"code": "...", "message": "..."}}` 
 
 ### 2.1. Authentication, FCM Tokens & Users
 
-| Method   | Endpoint               | Role          | Purpose & Contract                                                                                             |
-| :------- | :--------------------- | :------------ | :------------------------------------------------------------------------------------------------------------- |
-| `POST`   | `/api/auth/login`      | Public        | Body `{"username", "password"}` → `200 {"token", "user": {"user_id", "username", "full_name", "role"}}` or `401` |
-| `GET`    | `/api/auth/me`         | Authenticated | Returns current user profile                                                                                   |
-| `POST`   | `/api/fcm-tokens`      | Authenticated | Body `{"token", "device_label"}` → Upserts token for current `user_id`, sets `is_active = true`                |
-| `DELETE` | `/api/fcm-tokens`      | Authenticated | Body `{"token"}` → Sets `is_active = false` on logout so device stops receiving pushes                         |
-| `GET`    | `/api/users`           | `ADMIN`       | Lists user accounts                                                                                            |
-| `POST`   | `/api/users`           | `ADMIN`       | Creates user `{"username", "password", "full_name", "role"}`                                                   |
-| `PATCH`  | `/api/users/{user_id}` | `ADMIN`       | Updates role, password, or `is_active` (blocks disabling the last active `ADMIN`)                              |
+| Method   | Endpoint                    | Role          | Purpose & Contract                                                                                                                                                       |
+| :------- | :-------------------------- | :------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/auth/login`           | Public        | Body `{"username", "password"}` → `200 {"token", "user": {"user_id", "username", "full_name", "role"}}` or `401` (rate-limited `5/min`; JWT `iss`/`aud`/`jti`, `1h` TTL) |
+| `GET`    | `/api/auth/me`              | Authenticated | Returns current user profile                                                                                                                                             |
+| `PATCH`  | `/api/auth/me`              | Authenticated | Body `{"username", "full_name"}` → Updates current user's username and/or display name                                                                                   |
+| `POST`   | `/api/auth/change-password` | Authenticated | Body `{"current_password", "new_password"}` → `200 {"ok": true}` (rate-limited `5/min`; replaces default password)                                                       |
+| `POST`   | `/api/fcm-tokens`           | Authenticated | Body `{"token", "device_label"}` → Upserts token for current `user_id`, sets `is_active = true`                                                                          |
+| `DELETE` | `/api/fcm-tokens`           | Authenticated | Body `{"token"}` → Sets `is_active = false` on logout so device stops receiving pushes                                                                                   |
+| `GET`    | `/api/users`                | `ADMIN`       | Lists user accounts                                                                                                                                                      |
+| `POST`   | `/api/users`                | `ADMIN`       | Creates user `{"username", "password", "full_name", "role"}`                                                                                                             |
+| `PATCH`  | `/api/users/{user_id}`      | `ADMIN`       | Updates `role` or `is_active` only (cannot change other users' name/password; blocks disabling the last active `ADMIN`)                                                  |
 
 ### 2.2. Live Status, Telemetry Charts & Incidents
 
-| Method | Endpoint                        | Role          | Purpose & Contract                                                                                                                     |
-| :----- | :------------------------------ | :------------ | :------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`  | `/api/status`                   | Authenticated | Polled every 3s by PWA: returns `devices` (each with `latest_reading` + computed `stale: status=='OFFLINE' \|\| age>15s`) and `open_incidents` |
-| `GET`  | `/api/devices/{id}/readings`    | Authenticated | Query `limit` (default `120`, max `500`) or `from`/`to` → time-series points for sensor charts                                         |
-| `GET`  | `/api/incidents`                | Authenticated | Paginated incident list (`status`, `incident_type`, `page`, `page_size`)                                                               |
-| `GET`  | `/api/incidents/{incident_id}`  | Authenticated | Full incident details + matching `commands` (+ `media` list if `P2` enabled)                                                           |
-| `GET`  | `/api/media/{media_id}`         | Authenticated | (`P2`) Streams incident JPEG image                                                                                                     |
-| `GET`  | `/api/health`                   | Public        | Returns `200 {"db": "ok", "mqtt": "ok"}`                                                                                               |
+| Method | Endpoint                       | Role          | Purpose & Contract                                                                                                                             |
+| :----- | :----------------------------- | :------------ | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/api/status`                  | Authenticated | Polled every 3s by PWA: returns `devices` (each with `latest_reading` + computed `stale: status=='OFFLINE' \|\| age>15s`) and `open_incidents` |
+| `GET`  | `/api/devices/{id}/readings`   | Authenticated | Query `limit` (default `120`, max `500`) or `from`/`to` → time-series points for sensor charts                                                 |
+| `GET`  | `/api/incidents`               | Authenticated | Paginated incident list (`status`, `incident_type`, `page`, `page_size`)                                                                       |
+| `GET`  | `/api/incidents/{incident_id}` | Authenticated | Full incident details + matching `commands` (+ `media` list if `P2` enabled)                                                                   |
+| `GET`  | `/api/media/{media_id}`        | Authenticated | (`P2`) Streams incident JPEG image                                                                                                             |
+| `GET`  | `/api/health`                  | Public        | Returns `200 {"db": "ok", "mqtt": "ok"}`                                                                                                       |
 
 ### 2.3. Actuator Commands, Threshold Config & Device Registry
 
-| Method   | Endpoint                                     | Role          | Purpose & Contract                                                                                                  |
-| :------- | :------------------------------------------- | :------------ | :------------------------------------------------------------------------------------------------------------------ |
-| `POST`   | `/api/devices/{id}/commands`                 | Authenticated | Body `{"command_type": "PUMP_ON", "duration_sec": 15}` (or `PUMP_OFF` / `SILENCE_ALARM`) → `202` or `409`           |
-| `GET`    | `/api/commands/{command_id}`                 | Authenticated | Polls command status (`PENDING` / `EXECUTED` / `REJECTED` / `TIMEOUT`)                                              |
-| `GET`    | `/api/devices/{id}/config`                   | Authenticated | Reads `device_configs` thresholds & pump timers                                                                     |
-| `PUT`    | `/api/devices/{id}/config`                   | `ADMIN`       | Validates ranges, saves to `device_configs`, and publishes retained MQTT `fire/{id}/config`                         |
-| `GET`    | `/api/devices`                               | `ADMIN`       | Lists registered IoT devices                                                                                        |
-| `POST`   | `/api/devices`                               | `ADMIN`       | Registers device (auto-creates default `device_configs` for `CONTROLLER`; generates one-time `api_token` for `CAMERA`) |
-| `DELETE` | `/api/devices/{id}`                          | `ADMIN`       | Deletes a device                                                                                                    |
-| `POST`   | `/device-api/zones/{zone_code}/images` (`P2`)| Device Token  | Internal LAN only: accepts raw JPEG (`<= 200 KB`) from `ESP32-CAM` and attaches to active zone incident             |
+| Method   | Endpoint                                      | Role          | Purpose & Contract                                                                                                     |
+| :------- | :-------------------------------------------- | :------------ | :--------------------------------------------------------------------------------------------------------------------- |
+| `POST`   | `/api/devices/{id}/commands`                  | Authenticated | Body `{"command_type": "PUMP_ON", "duration_sec": 15}` (or `PUMP_OFF` / `SILENCE_ALARM`) → `202` or `409`              |
+| `GET`    | `/api/commands/{command_id}`                  | Authenticated | Polls command status (`PENDING` / `EXECUTED` / `REJECTED` / `TIMEOUT`)                                                 |
+| `GET`    | `/api/devices/{id}/config`                    | Authenticated | Reads `device_configs` thresholds & pump timers                                                                        |
+| `PUT`    | `/api/devices/{id}/config`                    | `ADMIN`       | Validates ranges, saves to `device_configs`, and publishes retained MQTT `fire/{id}/config`                            |
+| `GET`    | `/api/devices`                                | `ADMIN`       | Lists registered IoT devices                                                                                           |
+| `POST`   | `/api/devices`                                | `ADMIN`       | Registers device (auto-creates default `device_configs` for `CONTROLLER`; generates one-time `api_token` for `CAMERA`) |
+| `DELETE` | `/api/devices/{id}`                           | `ADMIN`       | Deletes a device                                                                                                       |
+| `POST`   | `/device-api/zones/{zone_code}/images` (`P2`) | Device Token  | Internal LAN only: accepts raw JPEG (`<= 200 KB`) from `ESP32-CAM` and attaches to active zone incident                |
 
 ---
 

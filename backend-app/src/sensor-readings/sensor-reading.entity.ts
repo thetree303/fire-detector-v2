@@ -26,10 +26,13 @@ export class SensorReading {
   flame: number;
 
   @Column({ type: 'int' })
-  smoke: number;
-
-  @Column({ type: 'int' })
   gas: number;
+
+  @Column({ type: 'real', nullable: true })
+  temperature: number | null;
+
+  @Column({ type: 'real', nullable: true })
+  humidity: number | null;
 
   @Column({ type: 'varchar', length: 20, name: 'system_state' })
   systemState: SystemState;

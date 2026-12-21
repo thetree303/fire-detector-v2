@@ -67,9 +67,7 @@ export class UsersService {
       });
     }
 
-    const updates: Partial<Pick<User, 'fullName' | 'passwordHash' | 'role' | 'isActive'>> = {};
-    if (dto.full_name !== undefined) updates.fullName = dto.full_name.trim();
-    if (dto.password !== undefined) updates.passwordHash = await bcrypt.hash(dto.password, 10);
+    const updates: Partial<Pick<User, 'role' | 'isActive'>> = {};
     if (dto.role !== undefined) updates.role = dto.role;
     if (dto.is_active !== undefined) updates.isActive = dto.is_active;
 

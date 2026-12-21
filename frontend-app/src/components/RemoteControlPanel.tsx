@@ -38,13 +38,13 @@ function commandLabel(type: CommandType, durationSec: number | null): string {
 function rejectReasonMessage(reason: string | null): string {
   switch (reason) {
     case "GAS_HAZARD":
-      return "GAS_HAZARD — Khóa cứng máy bơm khi đang có rò rỉ khí gas.";
+      return "GAS_HAZARD - Khóa cứng máy bơm khi đang có rò rỉ khí gas.";
     case "PUMP_LIMIT":
-      return "PUMP_LIMIT — Máy bơm đã đạt giới hạn thời gian chạy liên tục tối đa.";
+      return "PUMP_LIMIT - Máy bơm đã đạt giới hạn thời gian chạy liên tục tối đa.";
     case "NOT_IN_ALARM":
-      return "NOT_IN_ALARM — Thiết bị hiện không ở trạng thái báo động.";
+      return "NOT_IN_ALARM - Thiết bị hiện không ở trạng thái báo động.";
     case "INVALID":
-      return "INVALID — Tham số lệnh không hợp lệ.";
+      return "INVALID - Tham số lệnh không hợp lệ.";
     default:
       return reason || "Thiết bị từ chối thực thi lệnh.";
   }
@@ -103,7 +103,9 @@ export default function RemoteControlPanel({
           if (latest.status === "EXECUTED") {
             toast.success(`ESP32 đã xác nhận thực thi: ${label}`);
           } else if (latest.status === "REJECTED") {
-            toast.error(`ESP32 từ chối (${latest.reject_reason ?? "REJECTED"})`);
+            toast.error(
+              `ESP32 từ chối (${latest.reject_reason ?? "REJECTED"})`,
+            );
           } else {
             toast.error(`Hết thời gian chờ phản hồi từ ESP32 (TIMEOUT)`);
           }
@@ -120,7 +122,9 @@ export default function RemoteControlPanel({
           "Không nhận được trạng thái cuối cùng từ máy chủ. Vui lòng làm mới trạng thái thiết bị.",
         );
         setActiveCommand((prev) =>
-          prev && prev.command_id === activeCommandId && prev.status === "PENDING"
+          prev &&
+          prev.command_id === activeCommandId &&
+          prev.status === "PENDING"
             ? { ...prev, status: "TIMEOUT" }
             : prev,
         );
@@ -204,11 +208,13 @@ export default function RemoteControlPanel({
 
   let pumpOnGuardHint: string | null = null;
   if (!isOnline) {
-    pumpOnGuardHint = "Thiết bị đang OFFLINE — toàn bộ nút điều khiển đã bị khóa.";
+    pumpOnGuardHint = "Thiết bị đang OFFLINE";
   } else if (isGasAlarm) {
-    pumpOnGuardHint = "Đang ở trạng thái RÒ RỈ GAS — khóa bắt buộc nút bật máy bơm.";
+    pumpOnGuardHint =
+      "Đang ở trạng thái RÒ RỈ GAS - khóa bắt buộc nút bật máy bơm.";
   } else if (isPumpLimit) {
-    pumpOnGuardHint = "Máy bơm đã chạm ngưỡng chạy liên tục tối đa — không thể bật thêm.";
+    pumpOnGuardHint =
+      "Máy bơm đã chạm ngưỡng chạy liên tục tối đa - không thể bật thêm.";
   }
 
   return (
@@ -220,7 +226,8 @@ export default function RemoteControlPanel({
             Điều khiển từ xa (Xác nhận 2 chiều qua ESP32)
           </h2>
           <p className="text-[11px] text-secondary mt-0.5">
-            Trạng thái phần cứng phía trên chỉ cập nhật khi ESP32 gửi telemetry xác nhận.
+            Trạng thái phần cứng phía trên chỉ cập nhật khi ESP32 gửi telemetry
+            xác nhận.
           </p>
         </div>
         {!isOnline && (
@@ -282,7 +289,7 @@ export default function RemoteControlPanel({
               className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-black text-white text-xs uppercase tracking-wider font-medium hover:bg-black/85 disabled:bg-secondary-soft disabled:text-secondary disabled:cursor-not-allowed transition-colors cursor-pointer"
             >
               <Droplets className="w-4 h-4" />
-              Bật bơm ({isDurationValid ? `${parsedDuration}s` : "—"})
+              Bật bơm ({isDurationValid ? `${parsedDuration}s` : "-"})
             </button>
           </div>
 
@@ -355,8 +362,14 @@ export default function RemoteControlPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 border border-black bg-white px-3.5 py-2.5 text-xs">
             <span className="inline-flex items-center gap-2 font-medium text-black">
               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              Đang chờ ESP32 xác nhận... (Lệnh #{activeCommand.command_id} ·{" "}
-              {commandLabel(activeCommand.command_type, activeCommand.duration_sec)})
+              Đang chờ ESP32 xác nhận... (Lệnh #{
+                activeCommand.command_id
+              } ·{" "}
+              {commandLabel(
+                activeCommand.command_type,
+                activeCommand.duration_sec,
+              )}
+              )
             </span>
             <span className="text-[11px] uppercase text-secondary">
               PENDING (Tối đa 10s)
@@ -366,11 +379,17 @@ export default function RemoteControlPanel({
           <div className="flex flex-wrap items-center justify-between gap-2 border border-success bg-success/10 px-3.5 py-2.5 text-xs">
             <span className="inline-flex items-center gap-2 font-medium text-black">
               <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
-              Lệnh #{activeCommand.command_id} ({commandLabel(activeCommand.command_type, activeCommand.duration_sec)}) — ĐÃ THỰC THI (EXECUTED)
+              Lệnh #{activeCommand.command_id} (
+              {commandLabel(
+                activeCommand.command_type,
+                activeCommand.duration_sec,
+              )}
+              ) - ĐÃ THỰC THI (EXECUTED)
             </span>
             {activeCommand.acked_at && (
               <span className="text-[11px] text-secondary">
-                Xác nhận lúc {new Date(activeCommand.acked_at).toLocaleTimeString("vi-VN")}
+                Xác nhận lúc{" "}
+                {new Date(activeCommand.acked_at).toLocaleTimeString("vi-VN")}
               </span>
             )}
           </div>
@@ -379,7 +398,12 @@ export default function RemoteControlPanel({
             <div className="flex flex-wrap items-center justify-between gap-2 font-medium text-highlight">
               <span className="inline-flex items-center gap-2">
                 <OctagonX className="w-4 h-4 shrink-0" />
-                Lệnh #{activeCommand.command_id} ({commandLabel(activeCommand.command_type, activeCommand.duration_sec)}) — BỊ TỪ CHỐI (REJECTED)
+                Lệnh #{activeCommand.command_id} (
+                {commandLabel(
+                  activeCommand.command_type,
+                  activeCommand.duration_sec,
+                )}
+                ) - BỊ TỪ CHỐI (REJECTED)
               </span>
               {activeCommand.acked_at && (
                 <span className="text-[11px]">
@@ -395,7 +419,12 @@ export default function RemoteControlPanel({
           <div className="border border-highlight bg-highlight/10 px-3.5 py-2.5 text-xs space-y-1">
             <div className="flex items-center gap-2 font-medium text-highlight">
               <Clock className="w-4 h-4 shrink-0" />
-              Lệnh #{activeCommand.command_id} ({commandLabel(activeCommand.command_type, activeCommand.duration_sec)}) — HẾT THỜI GIAN CHỜ (TIMEOUT)
+              Lệnh #{activeCommand.command_id} (
+              {commandLabel(
+                activeCommand.command_type,
+                activeCommand.duration_sec,
+              )}
+              ) - HẾT THỜI GIAN CHỜ (TIMEOUT)
             </div>
             <div className="text-black">
               {pollWarning ??

@@ -228,7 +228,7 @@ class ArabicSynonymsAndRtlPreviewTest(unittest.TestCase):
         from design_system import DesignSystemGenerator
         from preview import format_preview_html
 
-        for project_name, lang in (("Clinic — عيادة", "ar"), ("Clinic — מרפאה", "he")):
+        for project_name, lang in (("Clinic - عيادة", "ar"), ("Clinic - מרפאה", "he")):
             with self.subTest(project_name=project_name):
                 expected = f'<html lang="{lang}" dir="rtl">'
                 design_system = DesignSystemGenerator().generate("clinic", project_name)

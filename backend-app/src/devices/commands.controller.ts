@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/interfaces/jwt-payload.interface.js';
 import { CommandsService } from './commands.service.js';
@@ -8,6 +9,7 @@ import { IssueCommandDto } from './dto/issue-command.dto.js';
 export class CommandsController {
   constructor(private readonly commandsService: CommandsService) {}
 
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @Post('devices/:id/commands')
   @HttpCode(HttpStatus.ACCEPTED)
   issueCommand(

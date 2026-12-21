@@ -25,8 +25,9 @@ describe('mqtt-payloads', () => {
     const valid = JSON.stringify({
       v: 1,
       flame: 120,
-      smoke: 640,
       gas: 390,
+      temperature: 28.5,
+      humidity: 65.0,
       system_state: 'NORMAL',
       pump_on: false,
       alarm_on: false,
@@ -36,8 +37,9 @@ describe('mqtt-payloads', () => {
     expect(parseTelemetryPayload(valid)).toEqual({
       v: 1,
       flame: 120,
-      smoke: 640,
       gas: 390,
+      temperature: 28.5,
+      humidity: 65.0,
       system_state: SystemState.NORMAL,
       pump_on: false,
       alarm_on: false,
@@ -51,8 +53,9 @@ describe('mqtt-payloads', () => {
         JSON.stringify({
           v: 1,
           flame: 5000,
-          smoke: 640,
           gas: 390,
+          temperature: null,
+          humidity: null,
           system_state: 'NORMAL',
           pump_on: false,
           alarm_on: false,
@@ -71,7 +74,6 @@ describe('mqtt-payloads', () => {
           v: 1,
           system_state: 'ALARM_FIRE',
           flame: 3200,
-          smoke: 2100,
           gas: 480,
           pump_on: true,
         }),
@@ -80,14 +82,13 @@ describe('mqtt-payloads', () => {
       v: 1,
       system_state: SystemState.ALARM_FIRE,
       flame: 3200,
-      smoke: 2100,
       gas: 480,
       pump_on: true,
     });
 
     expect(
       parseEventPayload(
-        '{"v":1,"system_state":"COOLDOWN","flame":0,"smoke":0,"gas":0,"pump_on":false}',
+        '{"v":1,"system_state":"COOLDOWN","flame":0,"gas":0,"pump_on":false}',
       ),
     ).toBeNull();
 

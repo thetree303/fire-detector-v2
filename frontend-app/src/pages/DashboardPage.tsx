@@ -2,12 +2,13 @@ import {
   AlertTriangle,
   ArrowRight,
   Clock,
+  Droplet,
   Droplets,
   Flame,
   Gauge,
   RefreshCw,
+  Thermometer,
   Volume2,
-  Wind,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -63,7 +64,7 @@ function SensorMetricCell({
               : "text-black"
           }`}
         >
-          {value !== null ? value.toLocaleString("vi-VN") : "—"}
+          {value !== null ? value.toLocaleString("vi-VN") : "-"}
         </span>
         <span className="text-xs uppercase text-secondary">/ 4095 {unit}</span>
       </div>
@@ -131,7 +132,6 @@ export default function DashboardPage() {
       ? deviceConfig
       : null;
   const flameThreshold = activeConfig?.flame_trigger_level ?? 2500;
-  const smokeThreshold = activeConfig?.smoke_threshold ?? 2000;
   const gasThreshold = activeConfig?.gas_threshold ?? 2200;
   const maxPumpDurationSec = activeConfig?.max_pump_duration_sec ?? 60;
 
@@ -148,7 +148,7 @@ export default function DashboardPage() {
       title="GIÁM SÁT TRỰC TIẾP"
       subtitle={
         selectedDevice
-          ? `${selectedDevice.device_name} (${selectedDevice.device_id} · ${selectedDevice.zone_code}) — Tự động cập nhật mỗi 3 giây`
+          ? `${selectedDevice.device_name} (${selectedDevice.device_id} · ${selectedDevice.zone_code}) - Tự động cập nhật mỗi 3 giây`
           : "Tự động cập nhật trạng thái thiết bị mỗi 3 giây"
       }
       actions={
@@ -185,12 +185,11 @@ export default function DashboardPage() {
                         {isFire
                           ? "CẢNH BÁO CHÁY ĐANG DIỄN RA"
                           : "CẢNH BÁO RÒ RỈ GAS"}{" "}
-                        — SỰ CỐ #{inc.incident_id} ({inc.device_id})
+                        - SỰ CỐ #{inc.incident_id} ({inc.device_id})
                       </div>
                       <div className="text-xs opacity-90 mt-0.5">
-                        Đỉnh Lửa: {inc.peak_flame} · Khói: {inc.peak_smoke} ·
-                        Gas: {inc.peak_gas} · Bơm đã kích hoạt:{" "}
-                        {inc.pump_activated ? "CÓ" : "KHÔNG"}
+                        Đỉnh Lửa: {inc.peak_flame} · Gas: {inc.peak_gas} · Bơm
+                        đã kích hoạt: {inc.pump_activated ? "CÓ" : "KHÔNG"}
                       </div>
                     </div>
                   </div>
@@ -230,12 +229,12 @@ export default function DashboardPage() {
                   DỮ LIỆU CŨ (&gt; 15S)
                 </span>
               )}
-              {reading?.mq_warmup && (
+              {!isStaleOrOffline && reading?.mq_warmup && (
                 <span className="px-2 py-0.5 text-xs uppercase border border-warning bg-warning/20 text-black">
                   ĐANG LÀM NÓNG CẢM BIẾN KHÍ (60S)
                 </span>
               )}
-              {reading?.pump_limit && (
+              {!isStaleOrOffline && reading?.pump_limit && (
                 <span className="px-2 py-0.5 text-xs uppercase border border-highlight bg-highlight/10 text-highlight font-medium">
                   ĐÃ NGẮT BẢO VỆ BƠM ({maxPumpDurationSec}S)
                 </span>
@@ -250,10 +249,10 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          {/* 3-Column Sensor Grid (Brutalist Grid Border) */}
-          <div className="border-t border-l border-secondary-soft grid grid-cols-1 md:grid-cols-3">
+          {/* 4-Column Sensor Grid: 2 Hazard Sensors (Flame, Gas) + 2 Ambient DHT11 (Temp, Humidity) */}
+          <div className="border-t border-l border-secondary-soft grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
             <SensorMetricCell
-              label="Cảm biến lửa (IR Flame)"
+              label="Cảm biến lửa"
               unit="ADC"
               value={reading ? reading.flame : null}
               warnThreshold={Math.round(flameThreshold * 0.75)}
@@ -261,21 +260,43 @@ export default function DashboardPage() {
               icon={<Flame className="w-4 h-4 text-highlight" />}
             />
             <SensorMetricCell
-              label="Cảm biến khói (MQ-2)"
-              unit="ADC"
-              value={reading ? reading.smoke : null}
-              warnThreshold={Math.round(smokeThreshold * 0.75)}
-              dangerThreshold={smokeThreshold}
-              icon={<Wind className="w-4 h-4 text-black" />}
-            />
-            <SensorMetricCell
-              label="Cảm biến gas (MQ-6)"
+              label="Cảm biến gas"
               unit="ADC"
               value={reading ? reading.gas : null}
               warnThreshold={Math.round(gasThreshold * 0.75)}
               dangerThreshold={gasThreshold}
               icon={<Gauge className="w-4 h-4 text-warning" />}
             />
+
+            <div className="p-5 grid-border bg-white flex flex-col justify-between min-h-[140px]">
+              <div className="flex items-center justify-between text-xs uppercase tracking-wide text-secondary">
+                <span>Nhiệt độ</span>
+                <Thermometer className="w-4 h-4 text-black" />
+              </div>
+              <div className="my-3 flex items-baseline gap-1.5">
+                <span className="text-4xl font-medium tracking-tighter text-black">
+                  {reading && reading.temperature !== null
+                    ? reading.temperature.toFixed(1)
+                    : "—"}
+                </span>
+                <span className="text-xs uppercase text-secondary">°C</span>
+              </div>
+            </div>
+
+            <div className="p-5 grid-border bg-white flex flex-col justify-between min-h-[140px]">
+              <div className="flex items-center justify-between text-xs uppercase tracking-wide text-secondary">
+                <span>Độ ẩm</span>
+                <Droplet className="w-4 h-4 text-success" />
+              </div>
+              <div className="my-3 flex items-baseline gap-1.5">
+                <span className="text-4xl font-medium tracking-tighter text-black">
+                  {reading && reading.humidity !== null
+                    ? reading.humidity.toFixed(1)
+                    : "—"}
+                </span>
+                <span className="text-xs uppercase text-secondary">%</span>
+              </div>
+            </div>
           </div>
 
           {/* 2-Column Hardware Actuators (Strict No-Optimistic-UI) */}
@@ -283,7 +304,7 @@ export default function DashboardPage() {
             <div className="p-5 grid-border bg-white flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs uppercase tracking-wide text-secondary">
-                  Trạng thái phần cứng · Máy bơm nước
+                  Trạng thái máy bơm
                 </div>
                 <div className="mt-2 flex items-center gap-2.5">
                   {isStaleOrOffline ? (
@@ -304,10 +325,6 @@ export default function DashboardPage() {
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-secondary mt-1">
-                  Phản ánh trực tiếp tín hiệu relay từ ESP32 (không Optimistic
-                  UI)
-                </div>
               </div>
               <Droplets
                 className={`w-8 h-8 shrink-0 ${
@@ -321,7 +338,7 @@ export default function DashboardPage() {
             <div className="p-5 grid-border bg-white flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs uppercase tracking-wide text-secondary">
-                  Trạng thái phần cứng · Còi báo động
+                  Trạng thái còi báo
                 </div>
                 <div className="mt-2">
                   {isStaleOrOffline ? (
@@ -337,9 +354,6 @@ export default function DashboardPage() {
                       ĐANG TẮT (OFF)
                     </span>
                   )}
-                </div>
-                <div className="text-[11px] text-secondary mt-1">
-                  Phản ánh trực tiếp tín hiệu còi từ ESP32 (không Optimistic UI)
                 </div>
               </div>
               <Volume2

@@ -57,7 +57,7 @@ describe('MqttIngestService', () => {
       insert: vi.fn().mockResolvedValue({ identifiers: [{ incidentId: '1' }] }),
       update: vi.fn(),
     };
-    configsRepo = { findOneBy: vi.fn().mockResolvedValue({ smokeThreshold: 2000 }) };
+    configsRepo = { findOneBy: vi.fn().mockResolvedValue({}) };
     notificationsService = {
       sendIncidentAlert: vi.fn().mockResolvedValue(undefined),
       sendDeviceOfflineAlert: vi.fn().mockResolvedValue(undefined),
@@ -98,8 +98,9 @@ describe('MqttIngestService', () => {
       JSON.stringify({
         v: 1,
         flame: 3100,
-        smoke: 1900,
         gas: 400,
+        temperature: 31.2,
+        humidity: 60.5,
         system_state: 'ALARM_FIRE',
         pump_on: true,
         alarm_on: true,
@@ -127,7 +128,6 @@ describe('MqttIngestService', () => {
         v: 1,
         system_state: 'ALARM_GAS',
         flame: 100,
-        smoke: 400,
         gas: 2800,
         pump_on: false,
       }),
@@ -152,7 +152,6 @@ describe('MqttIngestService', () => {
       severity: IncidentSeverity.ALARM,
       status: IncidentStatus.OPEN,
       peakFlame: 100,
-      peakSmoke: 400,
       peakGas: 2800,
       pumpActivated: false,
     });
@@ -162,7 +161,6 @@ describe('MqttIngestService', () => {
         v: 1,
         system_state: 'ALARM_FIRE',
         flame: 3400,
-        smoke: 1200,
         gas: 2600,
         pump_on: true,
       }),
@@ -209,6 +207,42 @@ describe('MqttIngestService', () => {
     expect(notificationsService.sendDeviceOfflineAlert).toHaveBeenCalledWith(
       'dk-01',
       'Lab Main Controller',
+    );
+  });
+
+  it('auto-closes stale OPEN incident when NORMAL telemetry arrives (e.g. after ESP32 brown-out reset)', async () => {
+    dataSource.query.mockResolvedValueOnce([
+      { incident_id: '7', peak_flame: 3200, peak_gas: 400 },
+    ]);
+
+    await service.handleMessage(
+      'fire/dk-01/telemetry',
+      JSON.stringify({
+        v: 1,
+        flame: 50,
+        gas: 180,
+        temperature: 27.0,
+        humidity: 66.0,
+        system_state: 'NORMAL',
+        pump_on: false,
+        alarm_on: false,
+        mq_warmup: true,
+        pump_limit: false,
+      }),
+      false,
+    );
+
+    expect(dataSource.query).toHaveBeenCalledWith(
+      expect.stringContaining("SET status = 'CLOSED'"),
+      expect.arrayContaining(['dk-01', 50, 180, false]),
+    );
+    expect(notificationsService.sendIncidentAlert).toHaveBeenCalledWith(
+      'INCIDENT_CLOSED',
+      expect.objectContaining({
+        incidentId: '7',
+        deviceId: 'dk-01',
+        deviceName: 'Lab Main Controller',
+      }),
     );
   });
 });

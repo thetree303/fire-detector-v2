@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { InitialSchema1765000000000 } from './database/migrations/1765000000000-InitialSchema.js';
+import { ReplaceSmokeWithDht111766000000000 } from './database/migrations/1766000000000-ReplaceSmokeWithDht11.js';
 import { DeviceCommand } from './devices/device-command.entity.js';
 import { DeviceConfig } from './devices/device-config.entity.js';
 import { Device } from './devices/device.entity.js';
@@ -24,6 +27,7 @@ import { UsersModule } from './users/users.module.js';
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ScheduleModule.forRoot(),
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -33,7 +37,7 @@ import { UsersModule } from './users/users.module.js';
           'postgres://fire_user:fire_pass@127.0.0.1:5432/fire_detector',
         ),
         entities: [User, FcmToken, Device, DeviceConfig, SensorReading, Incident, DeviceCommand],
-        migrations: [InitialSchema1765000000000],
+        migrations: [InitialSchema1765000000000, ReplaceSmokeWithDht111766000000000],
         synchronize: false,
         migrationsRun: true,
       }),
@@ -48,5 +52,6 @@ import { UsersModule } from './users/users.module.js';
     MqttModule,
     HealthModule,
   ],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

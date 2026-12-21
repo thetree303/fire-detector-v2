@@ -1,6 +1,6 @@
 # 06. REACT PWA FRONTEND, DESIGN SYSTEM & UI SYNCHRONIZATION RULES
 
-_(Streamlined React PWA Specification — see REST API contracts in `docs/05_BACKEND_API_AND_JOBS.md`)_
+_(Streamlined React PWA Specification - see REST API contracts in `docs/05_BACKEND_API_AND_JOBS.md`)_
 
 ---
 
@@ -21,22 +21,22 @@ _(Streamlined React PWA Specification — see REST API contracts in `docs/05_BAC
 
 ### 2.1. Action Rules
 
-| Action                          | `OPERATOR` | `ADMIN` | UI Guard                                                                                     |
-| :------------------------------ | :--------: | :-----: | :------------------------------------------------------------------------------------------- |
-| **Pump On (`1–60s`)**           |  Allowed   | Allowed | Disabled when `OFFLINE`, in `ALARM_GAS`, `pump_limit == true`, or while a cmd is `PENDING`   |
-| **Pump Off**                    |  Allowed   | Allowed | Enabled whenever `ONLINE`                                                                    |
-| **Silence Buzzer**              |  Allowed   | Allowed | Enabled when `ONLINE` and `system_state` is `ALARM_FIRE` or `ALARM_GAS`                      |
-| **Edit Thresholds / Pump Timers**|  Hidden    | Allowed | `ADMIN` only (`PUT /api/devices/{id}/config`)                                                |
-| **Manage Devices & Users**      |  Hidden    | Allowed | `ADMIN` only                                                                                 |
+| Action                            | `OPERATOR` | `ADMIN` | UI Guard                                                                                   |
+| :-------------------------------- | :--------: | :-----: | :----------------------------------------------------------------------------------------- |
+| **Pump On (`1–60s`)**             |  Allowed   | Allowed | Disabled when `OFFLINE`, in `ALARM_GAS`, `pump_limit == true`, or while a cmd is `PENDING` |
+| **Pump Off**                      |  Allowed   | Allowed | Enabled whenever `ONLINE`                                                                  |
+| **Silence Buzzer**                |  Allowed   | Allowed | Enabled when `ONLINE` and `system_state` is `ALARM_FIRE` or `ALARM_GAS`                    |
+| **Edit Thresholds / Pump Timers** |   Hidden   | Allowed | `ADMIN` only (`PUT /api/devices/{id}/config`)                                              |
+| **Manage Devices & Users**        |   Hidden   | Allowed | `ADMIN` only                                                                               |
 
 ### 2.2. Hardware State vs. Command Status Display
 
-| Device Condition                           | Hardware Pump Badge                                 | Command Status Feedback                                      |
-| :----------------------------------------- | :-------------------------------------------------- | :----------------------------------------------------------- |
-| `ONLINE` and `stale == false` (`<= 15s`)   | Reflect `latest_reading.pump_on` (**ON** / **OFF**) | Latest command result (`Executed` / `Rejected: <reason>`)    |
-| `ONLINE` and `stale == true` (`> 15s`)     | **Unknown (stale data)**                            | Show last seen timestamp                                     |
-| `OFFLINE`                                  | **Unknown (Device offline)**                        | Disable actuator buttons                                     |
-| Command `PENDING` (`<= 10s`)               | **Keep previous `pump_on` badge unchanged**         | Spinner `"Waiting for ESP32 confirmation..."`                |
+| Device Condition                         | Hardware Pump Badge                                 | Command Status Feedback                                   |
+| :--------------------------------------- | :-------------------------------------------------- | :-------------------------------------------------------- |
+| `ONLINE` and `stale == false` (`<= 15s`) | Reflect `latest_reading.pump_on` (**ON** / **OFF**) | Latest command result (`Executed` / `Rejected: <reason>`) |
+| `ONLINE` and `stale == true` (`> 15s`)   | **Unknown (stale data)**                            | Show last seen timestamp                                  |
+| `OFFLINE`                                | **Unknown (Device offline)**                        | Disable actuator buttons                                  |
+| Command `PENDING` (`<= 10s`)             | **Keep previous `pump_on` badge unchanged**         | Spinner `"Waiting for ESP32 confirmation..."`             |
 
 _(Also display clear status pills whenever `mq_warmup == true` or `pump_limit == true`.)_
 
@@ -57,15 +57,15 @@ Follow a high-contrast, crisp technical editorial aesthetic (inspired by `awards
 
 ### 4.1. Color Tokens
 
-| Token / Usage                  | Hex Code  | Semantics                                                                 |
-| :----------------------------- | :-------: | :------------------------------------------------------------------------ |
-| **Background**                 | `#ffffff` | Clean pure-white canvas (`color-scheme: light`)                           |
-| **Primary Text / Ink**         | `#000000` | Primary typography, active borders, high-contrast buttons                 |
-| **Secondary Text & Grid Lines**| `#a3a3a3` | Labels, subtitles, muted metadata, crisp 1px grid borders (`#e2e2e2` soft)|
-| **Fire Alarm Highlight**       | `#F63115` | `ALARM_FIRE` banner, fire sensor danger level, critical alert emphasis    |
-| **Accent Red**                 | `#FF204E` | Secondary danger emphasis / active alarm badges                           |
-| **Warning / Gas Highlight**    | `#fcad03` | `WARNING` & `ALARM_GAS` alerts, `mq_warmup`, `stale` warnings             |
-| **Online / Safe Emerald**      | `#10B981` | `ONLINE` status dot, `NORMAL` state badge, safe reading indicator         |
+| Token / Usage                   | Hex Code  | Semantics                                                                  |
+| :------------------------------ | :-------: | :------------------------------------------------------------------------- |
+| **Background**                  | `#ffffff` | Clean pure-white canvas (`color-scheme: light`)                            |
+| **Primary Text / Ink**          | `#000000` | Primary typography, active borders, high-contrast buttons                  |
+| **Secondary Text & Grid Lines** | `#a3a3a3` | Labels, subtitles, muted metadata, crisp 1px grid borders (`#e2e2e2` soft) |
+| **Fire Alarm Highlight**        | `#F63115` | `ALARM_FIRE` banner, fire sensor danger level, critical alert emphasis     |
+| **Accent Red**                  | `#FF204E` | Secondary danger emphasis / active alarm badges                            |
+| **Warning / Gas Highlight**     | `#fcad03` | `WARNING` & `ALARM_GAS` alerts, `mq_warmup`, `stale` warnings              |
+| **Online / Safe Emerald**       | `#10B981` | `ONLINE` status dot, `NORMAL` state badge, safe reading indicator          |
 
 ### 4.2. Typography & Surface Rules
 
@@ -84,24 +84,24 @@ Follow a high-contrast, crisp technical editorial aesthetic (inspired by `awards
 - **Mobile (`< lg`):** Sticky topbar with hamburger menu button + `FIRE DETECTOR` brand label; tapping hamburger opens a `framer-motion` slide-over `Sidebar` drawer with backdrop overlay.
 - **Sidebar Sections (top to bottom):**
   1. **Brand Header:** `FIRE DETECTOR` (`v2`) uppercase logo.
-  2. **Always-Visible Live Device Selector:** Lists all controller devices from `/api/status` (e.g., `dk-01 — zone-01`) with a live status dot (`emerald` = `ONLINE/NORMAL`, `amber` = `WARNING/ALARM_GAS`, `red pulsing` = `ALARM_FIRE`, `gray` = `OFFLINE`). Clicking a device selects it across Dashboard & Charts.
+  2. **Always-Visible Live Device Selector:** Lists all controller devices from `/api/status` (e.g., `dk-01 - zone-01`) with a live status dot (`emerald` = `ONLINE/NORMAL`, `amber` = `WARNING/ALARM_GAS`, `red pulsing` = `ALARM_FIRE`, `gray` = `OFFLINE`). Clicking a device selects it across Dashboard & Charts.
   3. **Primary Navigation:**
-     - `TỔNG QUAN` (`/`) — Live Dashboard
-     - `BIỂU ĐỒ` (`/charts`) — Sensor History Charts
-     - `SỰ CỐ` (`/incidents`) — Incident History & Detail (`/incidents/:id`)
-     - *(Phase 4 — `ADMIN` only)* `THIẾT BỊ & NGƯỠNG` (`/devices`), `NGƯỜI DÙNG` (`/users`)
+     - `TỔNG QUAN` (`/`) - Live Dashboard
+     - `BIỂU ĐỒ` (`/charts`) - Sensor History Charts
+     - `SỰ CỐ` (`/incidents`) - Incident History & Detail (`/incidents/:id`)
+     - _(Phase 4 - `ADMIN` only)_ `THIẾT BỊ & NGƯỠNG` (`/devices`), `NGƯỜI DÙNG` (`/users`)
   4. **Footer / Session Box:** Current user's `full_name` & `role` badge, Web Push status indicator, and **Đăng xuất** button.
 
 ### 5.2. Screen Specifications
 
 1. **`LoginPage` (`/login`):**
    - Centered high-contrast black-and-white card (`border border-black`), `username` + `password` inputs, clear inline error on `401`, redirects to `/` (or saved return URL) upon login.
-2. **`DashboardPage` (`/` — polls `GET /api/status` every 3 seconds):**
+2. **`DashboardPage` (`/` - polls `GET /api/status` every 3 seconds):**
    - **Urgent Open-Incident Banner:** Full-width high-contrast banner at the top whenever `open_incidents.length > 0` (`#F63115` for `FIRE`, `#fcad03` for `GAS_LEAK`), showing device name, peak readings, and a button jumping directly to `/incidents/{incident_id}`.
    - **Device Overview Grid (`grid-border` cells):**
      - **Status Strip:** `ONLINE` / `OFFLINE` pill, `system_state` badge (`NORMAL` / `WARNING` / `ALARM_GAS` / `ALARM_FIRE`), `last_seen_at`, and explicit warning badges for `stale` (`Dữ liệu cũ > 15s`), `mq_warmup` (`Đang làm nóng cảm biến khí`), and `pump_limit` (`Đã ngắt bảo vệ bơm 60s`).
      - **3 Sensor Metric Cells:** **LỬA (Flame)**, **KHÓI (Smoke MQ-2)**, **GAS (MQ-6)** showing normalized `0–4095` values with a clean horizontal progress bar colored by level.
-     - **2 Hardware Actuator Cells (Strict No-Optimistic-UI):** **MÁY BƠM (`ON`/`OFF`/`UNKNOWN`)** and **CÒI BÁO ĐỘNG (`ON`/`OFF`)** driven strictly by `latest_reading`. *(Phase 4 adds the timed `PUMP_ON` 1–60s, `PUMP_OFF`, and `SILENCE_ALARM` controls directly below in a separate Command Status panel.)*
+     - **2 Hardware Actuator Cells (Strict No-Optimistic-UI):** **MÁY BƠM (`ON`/`OFF`/`UNKNOWN`)** and **CÒI BÁO ĐỘNG (`ON`/`OFF`)** driven strictly by `latest_reading`. _(Phase 4 adds the timed `PUMP_ON` 1–60s, `PUMP_OFF`, and `SILENCE_ALARM` controls directly below in a separate Command Status panel.)_
    - **Mini Live Chart:** Compact Recharts multi-line preview of the selected device's last 60 readings.
 3. **`ChartsPage` (`/charts`):**
    - Device selector + range/limit selector (`60`, `120`, `300`, `500` points or `from`/`to` timestamps) calling `GET /api/devices/:id/readings`.
@@ -143,6 +143,7 @@ frontend-app/
 ```
 
 `frontend-app/.env.example`:
+
 ```env
 VITE_API_BASE_URL=http://127.0.0.1:8080
 

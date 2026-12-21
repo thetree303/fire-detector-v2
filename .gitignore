@@ -1,8 +1,8 @@
 # Node.js
 # compiled output
-/dist
-/node_modules
-/build
+dist/
+node_modules/
+build/
 
 # Logs
 logs
@@ -17,8 +17,8 @@ lerna-debug.log*
 .DS_Store
 
 # Tests
-/coverage
-/.nyc_output
+coverage/
+.nyc_output/
 
 # IDEs and editors
 /.idea
@@ -43,9 +43,10 @@ lerna-debug.log*
 .env.production.local
 .env.local
 
-# Secrets & generated Mosquitto passwords
+# Secrets & generated Mosquitto passwords/certs
 secrets/
 infra/mosquitto/config/password_file
+infra/mosquitto/certs/
 esp32-firmware/esp32-devkit/include/secrets.h
 
 # temp directory

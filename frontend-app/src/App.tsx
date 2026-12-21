@@ -10,6 +10,7 @@ import DevicesPage from './pages/DevicesPage';
 import IncidentDetailPage from './pages/IncidentDetailPage';
 import IncidentsPage from './pages/IncidentsPage';
 import LoginPage from './pages/LoginPage';
+import ProfilePage from './pages/ProfilePage';
 import UsersPage from './pages/UsersPage';
 
 function ProtectedRoute({ children }: { children: ReactNode }) {
@@ -76,6 +77,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <IncidentDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/profile"
+              element={
+                <ProtectedRoute>
+                  <ProfilePage />
                 </ProtectedRoute>
               }
             />

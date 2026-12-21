@@ -16,6 +16,7 @@ export interface UserProfile {
   username: string;
   full_name: string;
   role: UserRole;
+  created_at?: string;
 }
 
 export interface LoginResponse {
@@ -26,8 +27,9 @@ export interface LoginResponse {
 export interface LatestReading {
   recorded_at: string;
   flame: number;
-  smoke: number;
   gas: number;
+  temperature: number | null;
+  humidity: number | null;
   system_state: SystemState;
   pump_on: boolean;
   alarm_on: boolean;
@@ -53,7 +55,6 @@ export interface IncidentItem {
   severity: IncidentSeverity;
   status: IncidentStatus;
   peak_flame: number;
-  peak_smoke: number;
   peak_gas: number;
   pump_activated: boolean;
   started_at: string;
@@ -69,8 +70,9 @@ export interface ReadingPoint {
   reading_id: number;
   recorded_at: string;
   flame: number;
-  smoke: number;
   gas: number;
+  temperature: number | null;
+  humidity: number | null;
   system_state: SystemState;
   pump_on: boolean;
   alarm_on: boolean;
@@ -119,7 +121,6 @@ export interface IssueCommandResponse {
 export interface DeviceConfig {
   device_id: string;
   flame_trigger_level: number;
-  smoke_threshold: number;
   gas_threshold: number;
   confirm_cycles_n: number;
   max_pump_duration_sec: number;
@@ -129,7 +130,6 @@ export interface DeviceConfig {
 
 export interface UpdateDeviceConfigRequest {
   flame_trigger_level: number;
-  smoke_threshold: number;
   gas_threshold: number;
   confirm_cycles_n: number;
   max_pump_duration_sec: number;
@@ -191,8 +191,6 @@ export interface CreateUserRequest {
 }
 
 export interface UpdateUserRequest {
-  full_name?: string;
-  password?: string;
   role?: UserRole;
   is_active?: boolean;
 }
@@ -239,6 +237,18 @@ export const fireApi = {
   async getMe(): Promise<UserProfile> {
     const { data } = await axiosClient.get<UserProfile>('/api/auth/me');
     return data;
+  },
+
+  async updateMe(body: { username?: string; full_name?: string }): Promise<UserProfile> {
+    const { data } = await axiosClient.patch<UserProfile>('/api/auth/me', body);
+    return data;
+  },
+
+  async changePassword(current_password: string, new_password: string): Promise<void> {
+    await axiosClient.post('/api/auth/change-password', {
+      current_password,
+      new_password,
+    });
   },
 
   async registerFcmToken(token: string, deviceLabel: string): Promise<void> {

@@ -12,6 +12,7 @@ interface AuthContextValue {
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   enablePush: () => Promise<boolean>;
+  updateUserProfile: (profile: UserProfile) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -109,9 +110,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setPushState(isFirebaseConfigured() ? 'idle' : 'unconfigured');
   }, []);
 
+  const updateUserProfile = useCallback((profile: UserProfile) => {
+    setUser(profile);
+  }, []);
+
   return (
     <AuthContext.Provider
-      value={{ user, isLoading, pushState, login, logout, enablePush: syncFcmToken }}
+      value={{
+        user,
+        isLoading,
+        pushState,
+        login,
+        logout,
+        enablePush: syncFcmToken,
+        updateUserProfile,
+      }}
     >
       {children}
     </AuthContext.Provider>

@@ -86,7 +86,6 @@ export class IncidentsService {
       severity: inc.severity,
       status: inc.status,
       peak_flame: inc.peakFlame,
-      peak_smoke: inc.peakSmoke,
       peak_gas: inc.peakGas,
       pump_activated: inc.pumpActivated,
       started_at: inc.startedAt.toISOString(),

@@ -1,6 +1,6 @@
 # 03. ESP32-CAM FIRMWARE: SCENE PHOTO CAPTURE & HTTP UPLOAD (OPTIONAL P2)
 
-_(Optional Phase 5 Enhancement — Strictly decoupled from core fire detection & suppression)_
+_(Optional Phase 5 Enhancement - Strictly decoupled from core fire detection & suppression)_
 
 ---
 

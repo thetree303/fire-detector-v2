@@ -9,11 +9,6 @@ export class UpdateDeviceConfigDto {
   @IsInt()
   @Min(300)
   @Max(4000)
-  smoke_threshold!: number;
-
-  @IsInt()
-  @Min(300)
-  @Max(4000)
   gas_threshold!: number;
 
   @IsInt()
