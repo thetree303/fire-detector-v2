@@ -9,13 +9,18 @@ export default defineConfig({
     tailwindcss(),
     VitePWA({
       registerType: "autoUpdate",
+      workbox: {
+        importScripts: ["/firebase-messaging-sw.js"],
+      },
       manifest: {
+        id: "/",
         name: "Fire Detector v2",
         short_name: "FireDetector",
         description: "Hệ thống giám sát và cảnh báo cháy thông minh",
         theme_color: "#ffffff",
         background_color: "#ffffff",
         display: "standalone",
+        scope: "/",
         start_url: "/",
         icons: [
           {

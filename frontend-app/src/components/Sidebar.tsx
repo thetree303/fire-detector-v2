@@ -216,29 +216,46 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
 
       {/* Footer: Push Status & User Account */}
       <div className="border-t border-secondary-soft p-4 space-y-3">
-        <div className="flex items-center justify-between text-[11px] uppercase tracking-tight">
-          <span className="flex items-center gap-1.5 text-secondary">
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[11px] uppercase tracking-tight">
+            <span className="flex items-center gap-1.5 text-secondary">
+              {pushState === "active" ? (
+                <Bell className="w-3.5 h-3.5 text-success" />
+              ) : (
+                <BellOff className="w-3.5 h-3.5 text-secondary" />
+              )}
+              Web Push
+            </span>
             {pushState === "active" ? (
-              <Bell className="w-3.5 h-3.5 text-success" />
+              <span className="text-success font-medium">Đã bật</span>
+            ) : pushState === "unconfigured" ? (
+              <span className="text-secondary">Chưa cấu hình</span>
+            ) : pushState === "unsupported" ? (
+              <span className="text-secondary">Không hỗ trợ</span>
+            ) : pushState === "ios_install_required" ? (
+              <button
+                type="button"
+                onClick={() => void enablePush()}
+                className="underline text-black hover:text-highlight cursor-pointer bg-transparent border-0 p-0 text-[11px] uppercase"
+              >
+                Cài PWA
+              </button>
+            ) : pushState === "denied" ? (
+              <span className="text-highlight">Bị chặn</span>
             ) : (
-              <BellOff className="w-3.5 h-3.5 text-secondary" />
+              <button
+                type="button"
+                onClick={() => void enablePush()}
+                className="underline text-black hover:text-highlight cursor-pointer bg-transparent border-0 p-0 text-[11px] uppercase"
+              >
+                Bật ngay
+              </button>
             )}
-            Web Push
-          </span>
-          {pushState === "active" ? (
-            <span className="text-success font-medium">Đã bật</span>
-          ) : pushState === "unconfigured" ? (
-            <span className="text-secondary">Chưa cấu hình</span>
-          ) : pushState === "denied" ? (
-            <span className="text-highlight">Bị chặn</span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void enablePush()}
-              className="underline text-black hover:text-highlight cursor-pointer bg-transparent border-0 p-0 text-[11px] uppercase"
-            >
-              Bật ngay
-            </button>
+          </div>
+          {pushState === "ios_install_required" && (
+            <p className="text-[10px] text-secondary leading-snug">
+              Safari → Chia sẻ → Thêm vào MH chính
+            </p>
           )}
         </div>
 

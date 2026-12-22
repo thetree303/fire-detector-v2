@@ -176,7 +176,15 @@ export class NotificationsService implements OnModuleInit {
         tokens,
         notification: { title: message.title, body: message.body },
         data: message.data,
-        webpush: { fcmOptions: { link: message.data.url } },
+        webpush: {
+          headers: {
+            Urgency: 'high',
+            TTL: '300',
+          },
+          ...(message.data.url.startsWith('https://')
+            ? { fcmOptions: { link: message.data.url } }
+            : {}),
+        },
       });
 
       const deadTokens: string[] = [];

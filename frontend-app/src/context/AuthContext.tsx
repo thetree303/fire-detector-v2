@@ -1,9 +1,29 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import toast from 'react-hot-toast';
 import { FCM_TOKEN_KEY, setAccessToken } from '../api/axiosClient';
 import { fireApi, type LoginResponse, type UserProfile } from '../api/fireApi';
-import { getBrowserLabel, isFirebaseConfigured, requestFcmToken } from '../utils/firebase';
+import {
+  getBrowserLabel,
+  isFirebaseConfigured,
+  needsIosHomeScreenInstall,
+  requestFcmToken,
+} from '../utils/firebase';
 
-export type PushState = 'unconfigured' | 'idle' | 'active' | 'denied';
+export type PushState =
+  | 'unconfigured'
+  | 'ios_install_required'
+  | 'unsupported'
+  | 'idle'
+  | 'active'
+  | 'denied';
+
+function getInitialPushState(): PushState {
+  if (!isFirebaseConfigured()) return 'unconfigured';
+  if (needsIosHomeScreenInstall()) return 'ios_install_required';
+  if (typeof Notification === 'undefined') return 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  return 'idle';
+}
 
 interface AuthContextValue {
   user: UserProfile | null;
@@ -31,28 +51,54 @@ function getBootstrapRefresh(): Promise<LoginResponse> {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [pushState, setPushState] = useState<PushState>(() =>
-    isFirebaseConfigured() ? 'idle' : 'unconfigured',
-  );
+  const [pushState, setPushState] = useState<PushState>(() => getInitialPushState());
 
-  const syncFcmToken = useCallback(async (): Promise<boolean> => {
-    if (!isFirebaseConfigured()) {
-      setPushState('unconfigured');
-      return false;
-    }
-    const token = await requestFcmToken();
-    if (!token) {
-      if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+  const syncFcmToken = useCallback(async (promptUser: boolean): Promise<boolean> => {
+    const result = await requestFcmToken({ promptUser });
+    if (!result.token) {
+      if (result.reason === 'unconfigured') {
+        setPushState('unconfigured');
+      } else if (result.reason === 'ios_install_required') {
+        setPushState('ios_install_required');
+        if (promptUser) {
+          toast('Trên iOS, hãy mở bằng Safari → nhấn Chia sẻ → "Thêm vào MH chính", rồi mở app từ biểu tượng ngoài màn hình chính để bật Web Push.', {
+            icon: 'ℹ️',
+            duration: 7000,
+          });
+        }
+      } else if (result.reason === 'unsupported') {
+        setPushState('unsupported');
+        if (promptUser) {
+          toast.error('Trình duyệt hiện tại không hỗ trợ Web Push (iOS yêu cầu >= 16.4 và chạy HTTPS).');
+        }
+      } else if (result.reason === 'denied') {
         setPushState('denied');
+        if (promptUser) {
+          toast.error('Quyền thông báo đang bị chặn. Hãy bật lại trong Cài đặt trình duyệt / iOS.');
+        }
+      } else if (result.reason === 'error') {
+        setPushState('idle');
+        if (promptUser) {
+          toast.error(`Không thể bật Web Push: ${result.errorMessage ?? 'Lỗi không xác định.'}`);
+        }
+      } else {
+        setPushState('idle');
       }
       return false;
     }
+
     try {
-      await fireApi.registerFcmToken(token, getBrowserLabel());
-      localStorage.setItem(FCM_TOKEN_KEY, token);
+      await fireApi.registerFcmToken(result.token, getBrowserLabel());
+      localStorage.setItem(FCM_TOKEN_KEY, result.token);
       setPushState('active');
+      if (promptUser) {
+        toast.success('Đã bật thông báo đẩy (Web Push) thành công.');
+      }
       return true;
     } catch {
+      if (promptUser) {
+        toast.error('Không thể lưu FCM token lên máy chủ.');
+      }
       return false;
     }
   }, []);
@@ -67,10 +113,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(res.user);
         if (
           isFirebaseConfigured() &&
+          !needsIosHomeScreenInstall() &&
           typeof Notification !== 'undefined' &&
           Notification.permission === 'granted'
         ) {
-          void syncFcmToken();
+          void syncFcmToken(false);
         }
       })
       .catch(() => {
@@ -101,7 +148,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const res = await fireApi.login(username, password);
       setAccessToken(res.token);
       setUser(res.user);
-      void syncFcmToken();
+      // Không xin quyền tự động sau await login() để giữ nguyên user gesture cho iOS
+      void syncFcmToken(false);
     },
     [syncFcmToken],
   );
@@ -124,7 +172,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       setAccessToken(null);
       setUser(null);
-      setPushState(isFirebaseConfigured() ? 'idle' : 'unconfigured');
+      setPushState(getInitialPushState());
     }
   }, []);
 
@@ -140,7 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         pushState,
         login,
         logout,
-        enablePush: syncFcmToken,
+        enablePush: () => syncFcmToken(true),
         updateUserProfile,
       }}
     >
