@@ -60,10 +60,15 @@ Instead of a complex multi-cycle rest/lockout state machine, the water pump oper
    - Activated by remote `PUMP_ON` with `1 <= duration_sec <= 60` (rejected with `GAS_HAZARD` during `ALARM_GAS`, or `PUMP_LIMIT` if `pump_limit == true`).
    - Counts down locally via `millis()` and shuts off automatically when `duration_sec` expires (even if WiFi disconnects 1 ms later) or immediately if `PUMP_OFF` / `ALARM_GAS` occurs.
 
-**Buzzer Silence (`SILENCE_ALARM` command & `GPIO33` Physical Button):**
+**Remote Buzzer Silence (`SILENCE_ALARM`) & Physical Buttons (`GPIO14` / `GPIO33`):**
 
-- Sets `alarm_silenced = true` (mutes buzzer only; LED and pump continue normally).
-- Automatically un-silences (`alarm_silenced = false`) on escalation (`WARNING` → `ALARM_*` or `ALARM_GAS` → `ALARM_FIRE`) or when returning to `NORMAL`.
+- **Manual Fire Alarm & Local Stop (`GPIO14`, `PIN_ALARM_BTN`):** Active `LOW` to `GND`, 50 ms debounce, **5-second continuous hold** (fast 8 Hz LED blink while holding):
+  - In `NORMAL` / `WARNING`: latches `manual_alarm = true`, enters `ALARM_FIRE` (buzzer + LED + `PUMP_AUTO` ON), publishes `event` with `"trigger_source": "MANUAL_BUTTON"`. Auto-pump `max_pump_duration_sec` motor cutoff still applies.
+  - While `manual_alarm == true`: holding 5s clears the latch; if no real flame is present, turns OFF pump & buzzer and returns immediately to `NORMAL` (or `ALARM_GAS` if gas >= threshold) with `"trigger_source": "MANUAL_BUTTON"`.
+  - During sensor-triggered `ALARM_FIRE` (or if real flame remains): holding 5s stops **both** pump and buzzer simultaneously (`manualPumpStopped = true`, `alarmSilenced = true`).
+  - During `ALARM_GAS`: holding 5s mutes buzzer while keeping water pump strictly OFF.
+- **WiFi Config Button (`GPIO33`, `PIN_WIFI_BTN`):** Active `LOW` to `GND`, 50 ms debounce; **hold 5s in `NORMAL` only** to re-open the non-blocking `WiFiManager` AP (`FireDetector-Setup`). No longer silences the buzzer.
+- **Remote `SILENCE_ALARM`:** Sets `alarm_silenced = true` (mutes buzzer only; LED and pump continue normally). Auto-unsilences on escalation or return to `NORMAL`.
 
 ---
 
@@ -96,5 +101,6 @@ Fixed constants: `SAMPLE_INTERVAL_MS = 1000`, `WARN_CYCLES = 3`, `CLEAR_CYCLES =
 | Audible Buzzer              |     `GPIO27`      | `OUTPUT`       | Drive via NPN/MOSFET transistor                             |
 | Warning Status LED          |     `GPIO25`      | `OUTPUT`       | Series `220Ω–330Ω` resistor                                 |
 | System / Network LED        |     `GPIO2`       | `OUTPUT`       | Built-in blue LED (AP / Warmup / Offline / Online indicator)|
-| Physical Silence Pushbutton |     `GPIO33`      | `INPUT_PULLUP` | Active `LOW` to `GND`; 50 ms software debounce              |
+| WiFi Setup Pushbutton       |     `GPIO33`      | `INPUT_PULLUP` | Active `LOW` to `GND`; hold 5s in `NORMAL` to open AP       |
+| Manual Fire / Stop Button   |     `GPIO14`      | `INPUT_PULLUP` | Active `LOW` to `GND`; hold 5s to activate/stop alarm+pump  |
 | UART2 to `ESP32-CAM` (`P2`) | `GPIO17`/`GPIO16` | `TX2` / `RX2`  | Optional Phase 5 (`115200 8N1`, common `GND`)               |

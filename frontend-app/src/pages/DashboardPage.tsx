@@ -183,13 +183,15 @@ export default function DashboardPage() {
                     <div>
                       <div className="text-sm font-semibold uppercase tracking-wide">
                         {isFire
-                          ? "CẢNH BÁO CHÁY ĐANG DIỄN RA"
+                          ? inc.trigger_source === "MANUAL_BUTTON"
+                            ? "BÁO CHÁY THỦ CÔNG"
+                            : "CẢNH BÁO CHÁY ĐANG DIỄN RA"
                           : "CẢNH BÁO RÒ RỈ GAS"}{" "}
                         - SỰ CỐ #{inc.incident_id} ({inc.device_id})
                       </div>
                       <div className="text-xs opacity-90 mt-0.5">
-                        Đỉnh Lửa: {inc.peak_flame} · Gas: {inc.peak_gas} · Bơm
-                        đã kích hoạt: {inc.pump_activated ? "CÓ" : "KHÔNG"}
+                        Đỉnh Lửa: {inc.peak_flame} · Gas: {inc.peak_gas} · Kích
+                        hoạt bơm: {inc.pump_activated ? "CÓ" : "KHÔNG"}
                       </div>
                     </div>
                   </div>
@@ -232,6 +234,11 @@ export default function DashboardPage() {
               {!isStaleOrOffline && reading?.mq_warmup && (
                 <span className="px-2 py-0.5 text-xs uppercase border border-warning bg-warning/20 text-black">
                   ĐANG LÀM NÓNG CẢM BIẾN KHÍ (60S)
+                </span>
+              )}
+              {!isStaleOrOffline && reading?.manual_alarm && (
+                <span className="px-2 py-0.5 text-xs uppercase border border-black bg-black text-white font-medium">
+                  KÍCH HOẠT THỦ CÔNG
                 </span>
               )}
               {!isStaleOrOffline && reading?.pump_limit && (
@@ -343,11 +350,11 @@ export default function DashboardPage() {
                     </span>
                   ) : reading.alarm_on ? (
                     <span className="text-2xl font-semibold uppercase text-highlight">
-                      ĐANG KÊU (ON)
+                      ON
                     </span>
                   ) : (
                     <span className="text-2xl font-medium uppercase text-black">
-                      ĐANG TẮT (OFF)
+                      OFF
                     </span>
                   )}
                 </div>

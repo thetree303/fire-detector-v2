@@ -9,6 +9,7 @@ import { DeviceStatus } from '../devices/enums/device-status.enum.js';
 import {
   IncidentSeverity,
   IncidentStatus,
+  IncidentTriggerSource,
   IncidentType,
 } from '../incidents/enums/incident.enum.js';
 import { Incident } from '../incidents/incident.entity.js';
@@ -105,6 +106,7 @@ export class MqttIngestService {
       alarmOn: payload.alarm_on,
       mqWarmup: payload.mq_warmup,
       pumpLimit: payload.pump_limit,
+      manualAlarm: payload.manual_alarm,
     });
 
     await this.devicesRepo.update(
@@ -122,13 +124,14 @@ export class MqttIngestService {
                 peak_gas = GREATEST(peak_gas, $4),
                 pump_activated = (pump_activated OR $5)
           WHERE device_id = $1 AND status = 'OPEN'
-       RETURNING incident_id, peak_flame, peak_gas`,
+       RETURNING incident_id, peak_flame, peak_gas, trigger_source`,
         [deviceId, now, payload.flame, payload.gas, payload.pump_on],
       );
       const closedRows = extractReturningRows<{
         incident_id: string;
         peak_flame: number;
         peak_gas: number;
+        trigger_source: IncidentTriggerSource;
       }>(rawClosed);
 
       if (closedRows.length > 0) {
@@ -143,6 +146,7 @@ export class MqttIngestService {
           deviceName: device?.deviceName ?? deviceId,
           peakFlame: closed.peak_flame,
           peakGas: closed.peak_gas,
+          triggerSource: closed.trigger_source,
         });
       }
       return;
@@ -197,6 +201,7 @@ export class MqttIngestService {
             deviceName,
             peakFlame,
             peakGas,
+            triggerSource: openIncident.triggerSource,
           },
         };
       }
@@ -218,6 +223,7 @@ export class MqttIngestService {
             incidentType: incomingType,
             severity: incomingSeverity,
             status: IncidentStatus.OPEN,
+            triggerSource: payload.trigger_source,
             peakFlame: payload.flame,
             peakGas: payload.gas,
             pumpActivated: payload.pump_on,
@@ -226,7 +232,7 @@ export class MqttIngestService {
           });
           const incidentId = String(inserted.identifiers[0]?.incidentId ?? '');
           this.logger.log(
-            `Opened incident #${incidentId} for "${deviceId}" (${incomingType}/${incomingSeverity})`,
+            `Opened incident #${incidentId} for "${deviceId}" (${incomingType}/${incomingSeverity}/${payload.trigger_source})`,
           );
           return {
             kind: this.stateToNotificationKind(payload.system_state),
@@ -236,6 +242,7 @@ export class MqttIngestService {
               deviceName,
               peakFlame: payload.flame,
               peakGas: payload.gas,
+              triggerSource: payload.trigger_source,
             },
           };
         } catch (err) {
@@ -343,6 +350,11 @@ export class MqttIngestService {
       existing.severity === IncidentSeverity.ALARM || incomingSeverity === IncidentSeverity.ALARM
         ? IncidentSeverity.ALARM
         : IncidentSeverity.WARNING;
+    const nextTriggerSource =
+      existing.triggerSource === IncidentTriggerSource.MANUAL_BUTTON ||
+      payload.trigger_source === IncidentTriggerSource.MANUAL_BUTTON
+        ? IncidentTriggerSource.MANUAL_BUTTON
+        : IncidentTriggerSource.SENSOR;
     const peakFlame = Math.max(existing.peakFlame, payload.flame);
     const peakGas = Math.max(existing.peakGas, payload.gas);
 
@@ -351,6 +363,7 @@ export class MqttIngestService {
       {
         incidentType: nextType,
         severity: nextSeverity,
+        triggerSource: nextTriggerSource,
         peakFlame,
         peakGas,
         pumpActivated: existing.pumpActivated || payload.pump_on,
@@ -372,6 +385,7 @@ export class MqttIngestService {
           deviceName,
           peakFlame,
           peakGas,
+          triggerSource: nextTriggerSource,
         },
       };
     }

@@ -12,6 +12,7 @@ import PaginationBar from "../components/PaginationBar";
 import {
   IncidentStatusBadge,
   IncidentTypeBadge,
+  TriggerSourceBadge,
 } from "../components/StatusBadge";
 import { useStatus } from "../context/StatusContext";
 
@@ -141,6 +142,7 @@ export default function IncidentsPage() {
               <th className="py-3 px-4 font-medium">ID</th>
               <th className="py-3 px-4 font-medium">Thiết bị</th>
               <th className="py-3 px-4 font-medium">Loại</th>
+              <th className="py-3 px-4 font-medium">Nguồn</th>
               <th className="py-3 px-4 font-medium">Trạng thái</th>
               <th className="py-3 px-4 font-medium">
                 Đỉnh <br />
@@ -154,7 +156,7 @@ export default function IncidentsPage() {
             {loading && items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   className="py-10 text-center text-xs uppercase text-secondary"
                 >
                   Đang tải danh sách sự cố...
@@ -163,7 +165,7 @@ export default function IncidentsPage() {
             ) : items.length === 0 ? (
               <tr>
                 <td
-                  colSpan={7}
+                  colSpan={8}
                   className="py-10 text-center text-xs uppercase text-secondary"
                 >
                   Chưa có sự cố nào phù hợp bộ lọc.
@@ -184,6 +186,9 @@ export default function IncidentsPage() {
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap">
                     <IncidentTypeBadge type={inc.incident_type} />
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <TriggerSourceBadge source={inc.trigger_source} />
                   </td>
                   <td className="py-3 px-4 whitespace-nowrap">
                     <IncidentStatusBadge

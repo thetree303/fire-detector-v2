@@ -70,14 +70,15 @@ Published every **5 seconds** in `NORMAL`, every **1 second** during `WARNING` /
   "pump_on": false,
   "alarm_on": false,
   "mq_warmup": false,
-  "pump_limit": false
+  "pump_limit": false,
+  "manual_alarm": false
 }
 ```
 
 - `flame`, `gas`: integers `0..4095` (higher = higher hazard).
 - `temperature` (°C) and `humidity` (%RH): optional numbers from DHT11 (`null` if read fails; purely ambient monitoring — never triggers alarms).
 - `system_state`: `"NORMAL"` | `"WARNING"` | `"ALARM_GAS"` | `"ALARM_FIRE"`.
-- `pump_on`, `alarm_on`, `mq_warmup`, `pump_limit`: booleans (`pump_limit` is `true` if auto-pump hit `max_pump_duration_sec` cutoff during the current fire).
+- `pump_on`, `alarm_on`, `mq_warmup`, `pump_limit`, `manual_alarm`: booleans (`pump_limit` is `true` if auto-pump hit `max_pump_duration_sec` cutoff during the current fire; `manual_alarm` is `true` while latched by the physical `GPIO14` button).
 
 ### 3.2. `event` (`fire/{id}/event`, QoS 1)
 
@@ -89,9 +90,12 @@ Published immediately whenever `system_state` transitions (e.g., `NORMAL` → `A
   "system_state": "ALARM_FIRE",
   "flame": 3200,
   "gas": 480,
-  "pump_on": true
+  "pump_on": true,
+  "trigger_source": "SENSOR"
 }
 ```
+
+- `trigger_source` (optional, default `"SENSOR"`): `"SENSOR"` | `"MANUAL_BUTTON"` (when triggered or cleared via the `GPIO14` 5s hold button).
 
 - **Backend Incident Handling on `event`:**
   - When `system_state` enters `WARNING`, `ALARM_GAS`, or `ALARM_FIRE` and the device has no `OPEN` incident: Backend inserts a new `OPEN` row in `incidents` (`started_at = NOW()`, `incident_type = 'GAS_LEAK'` if `ALARM_GAS` or `WARNING`, else `'FIRE'`; `severity = 'WARNING'` or `'ALARM'`).

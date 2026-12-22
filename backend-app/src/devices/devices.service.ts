@@ -40,6 +40,7 @@ interface LatestReadingRow {
   alarm_on: boolean;
   mq_warmup: boolean;
   pump_limit: boolean;
+  manual_alarm: boolean;
 }
 
 @Injectable()
@@ -62,7 +63,7 @@ export class DevicesService {
       this.dataSource.query(
         `SELECT DISTINCT ON (device_id)
                 device_id, recorded_at, flame, gas, temperature, humidity,
-                system_state, pump_on, alarm_on, mq_warmup, pump_limit
+                system_state, pump_on, alarm_on, mq_warmup, pump_limit, manual_alarm
            FROM sensor_readings
           ORDER BY device_id, recorded_at DESC`,
       ) as Promise<LatestReadingRow[]>,
@@ -103,6 +104,7 @@ export class DevicesService {
                 alarm_on: latest.alarm_on,
                 mq_warmup: latest.mq_warmup,
                 pump_limit: latest.pump_limit,
+                manual_alarm: Boolean(latest.manual_alarm),
                 stale,
               }
             : null,
@@ -114,6 +116,7 @@ export class DevicesService {
         incident_type: inc.incidentType,
         severity: inc.severity,
         status: inc.status,
+        trigger_source: inc.triggerSource,
         peak_flame: inc.peakFlame,
         peak_gas: inc.peakGas,
         pump_activated: inc.pumpActivated,

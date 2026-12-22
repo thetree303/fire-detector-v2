@@ -8,6 +8,7 @@ import { DeviceStatus } from '../devices/enums/device-status.enum.js';
 import {
   IncidentSeverity,
   IncidentStatus,
+  IncidentTriggerSource,
   IncidentType,
 } from '../incidents/enums/incident.enum.js';
 import { Incident } from '../incidents/incident.entity.js';
@@ -264,6 +265,37 @@ describe('MqttIngestService', () => {
         incidentId: '7',
         deviceId: 'dk-01',
         deviceName: 'Lab Main Controller',
+      }),
+    );
+  });
+
+  it('persists MANUAL_BUTTON trigger_source and forwards it to FCM on manual fire alarm event', async () => {
+    await service.handleMessage(
+      'fire/dk-01/event',
+      JSON.stringify({
+        v: 1,
+        system_state: 'ALARM_FIRE',
+        flame: 60,
+        gas: 190,
+        pump_on: true,
+        trigger_source: 'MANUAL_BUTTON',
+      }),
+      false,
+    );
+
+    expect(incidentsRepo.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        incidentType: IncidentType.FIRE,
+        severity: IncidentSeverity.ALARM,
+        status: IncidentStatus.OPEN,
+        triggerSource: IncidentTriggerSource.MANUAL_BUTTON,
+      }),
+    );
+    expect(notificationsService.sendIncidentAlert).toHaveBeenCalledWith(
+      'INCIDENT_ALARM_FIRE',
+      expect.objectContaining({
+        incidentId: '1',
+        triggerSource: IncidentTriggerSource.MANUAL_BUTTON,
       }),
     );
   });

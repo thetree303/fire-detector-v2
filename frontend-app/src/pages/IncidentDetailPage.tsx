@@ -8,6 +8,7 @@ import {
   CommandTypeBadge,
   IncidentStatusBadge,
   IncidentTypeBadge,
+  TriggerSourceBadge,
 } from "../components/StatusBadge";
 
 export default function IncidentDetailPage() {
@@ -71,12 +72,13 @@ export default function IncidentDetailPage() {
               <div className="text-[11px] uppercase text-secondary">
                 Loại & Trạng thái
               </div>
-              <div className="mt-2 flex items-center gap-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 <IncidentTypeBadge type={detail.incident.incident_type} />
                 <IncidentStatusBadge
                   status={detail.incident.status}
                   severity={detail.incident.severity}
                 />
+                <TriggerSourceBadge source={detail.incident.trigger_source} />
               </div>
             </div>
 

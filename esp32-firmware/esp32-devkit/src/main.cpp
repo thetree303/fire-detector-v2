@@ -23,7 +23,8 @@
 #define PIN_BUZZER        27  // Điều khiển còi báo động
 #define PIN_LED           25  // Đèn LED báo cảnh báo cháy/gas
 #define PIN_SYS_LED       2   // Đèn LED xanh có sẵn trên bo ESP32 báo trạng thái hệ thống & mạng
-#define PIN_SILENCE_BTN   33  // Nút nhấn vật lý: nhấn nhanh tắt còi / giữ 5s (NORMAL) mở cấu hình WiFi
+#define PIN_WIFI_BTN      33  // Nút nhấn vật lý: giữ 5s (NORMAL) mở lại cổng cấu hình WiFi
+#define PIN_ALARM_BTN     14  // Nút báo cháy khẩn cấp: giữ 5s để bật báo cháy+bơm / giữ 5s để tắt bơm+còi
 
 #define FLAME_ACTIVE_LOW  1   // Đảo 4095 - raw để quy ước chung: số càng cao = càng nguy hiểm
 #define PUMP_ON_LEVEL     HIGH
@@ -45,7 +46,8 @@ const unsigned long SAMPLE_INTERVAL_MS  = 1000;   // Chu kỳ đọc cảm biế
 const unsigned long DHT_INTERVAL_MS     = 2000;   // Chu kỳ đọc DHT11 tối thiểu 2 giây (giám sát môi trường)
 const unsigned long MQ_WARMUP_MS        = 60000;  // 60s làm nóng MQ-6 lúc mới cấp nguồn
 const unsigned long BTN_DEBOUNCE_MS     = 50;     // Chống dội nút nhấn 50 ms
-const unsigned long BTN_WIFI_HOLD_MS    = 5000;   // Giữ nút 5s ở trạng thái NORMAL -> mở AP cấu hình WiFi
+const unsigned long BTN_WIFI_HOLD_MS    = 5000;   // Giữ nút GPIO33 5s ở NORMAL -> mở AP cấu hình WiFi
+const unsigned long BTN_ALARM_HOLD_MS   = 5000;   // Giữ nút GPIO14 5s -> bật báo cháy+bơm / tắt bơm+còi
 const unsigned long WIFI_RETRY_MS       = 10000;  // Thử nối lại WiFi mỗi 10s (non-blocking)
 const unsigned long MQTT_RECONNECT_MS   = 5000;   // Thử nối lại MQTT mỗi 5s (non-blocking)
 const unsigned long STATUS_HEARTBEAT_MS = 30000;  // Gửi nhịp tim status mỗi 30s
@@ -97,6 +99,7 @@ bool  dhtValid = false;
 
 bool mqWarmup          = true;
 bool alarmSilenced     = false;
+bool manualFireAlarm   = false;
 bool pumpLimitReached  = false;
 bool manualPumpStopped = false;
 bool postFireHolding   = false;
@@ -113,14 +116,19 @@ unsigned long lastMqttAttemptMs = 0;
 unsigned long manualPumpStartMs = 0;
 unsigned long manualPumpDurMs   = 0;
 
-bool          wifiConnected       = false;
-bool          ntpRequested        = false;
-bool          ntpSynced           = false;
-bool          btnLastRaw          = true;
-bool          btnStable           = true;
-bool          btnLongPressHandled = false;
-unsigned long btnChangeMs         = 0;
-unsigned long btnPressedMs        = 0;
+bool          wifiConnected            = false;
+bool          ntpRequested             = false;
+bool          ntpSynced                = false;
+bool          wifiBtnLastRaw           = true;
+bool          wifiBtnStable            = true;
+bool          wifiBtnLongPressHandled  = false;
+unsigned long wifiBtnChangeMs          = 0;
+unsigned long wifiBtnPressedMs         = 0;
+bool          alarmBtnLastRaw          = true;
+bool          alarmBtnStable           = true;
+bool          alarmBtnLongPressHandled = false;
+unsigned long alarmBtnChangeMs         = 0;
+unsigned long alarmBtnPressedMs        = 0;
 
 // ============== 4. HÀM TIỆN ÍCH, WIFIMANAGER & PUBLISH MQTT ==============
 const char* stateToStr(SystemState s) {
@@ -147,13 +155,14 @@ void sendTelemetry(unsigned long now) {
     strcpy(humStr, "null");
   }
 
-  char buf[288];
+  char buf[320];
   snprintf(buf, sizeof(buf),
            "{\"v\":1,\"flame\":%d,\"gas\":%d,\"temperature\":%s,\"humidity\":%s,\"system_state\":\"%s\","
-           "\"pump_on\":%s,\"alarm_on\":%s,\"mq_warmup\":%s,\"pump_limit\":%s}",
+           "\"pump_on\":%s,\"alarm_on\":%s,\"mq_warmup\":%s,\"pump_limit\":%s,\"manual_alarm\":%s}",
            flameVal, gasVal, tempStr, humStr, stateToStr(systemState),
            isPumpOn() ? "true" : "false", isAlarmOn() ? "true" : "false",
-           mqWarmup ? "true" : "false", pumpLimitReached ? "true" : "false");
+           mqWarmup ? "true" : "false", pumpLimitReached ? "true" : "false",
+           manualFireAlarm ? "true" : "false");
 
   if (mqttClient.connected()) {
     mqttClient.publish(TOPIC_TELEMETRY, buf, false);
@@ -162,11 +171,11 @@ void sendTelemetry(unsigned long now) {
   Serial.println(buf);
 }
 
-void sendEvent() {
-  char buf[192];
+void sendEvent(const char* triggerSource = "SENSOR") {
+  char buf[256];
   snprintf(buf, sizeof(buf),
-           "{\"v\":1,\"system_state\":\"%s\",\"flame\":%d,\"gas\":%d,\"pump_on\":%s}",
-           stateToStr(systemState), flameVal, gasVal, isPumpOn() ? "true" : "false");
+           "{\"v\":1,\"system_state\":\"%s\",\"flame\":%d,\"gas\":%d,\"pump_on\":%s,\"trigger_source\":\"%s\"}",
+           stateToStr(systemState), flameVal, gasVal, isPumpOn() ? "true" : "false", triggerSource);
 
   if (mqttClient.connected()) {
     mqttClient.publish(TOPIC_EVENT, buf, false);
@@ -385,6 +394,12 @@ void checkSensorsAndSafety(unsigned long now) {
       break;
 
     case STATE_ALARM_FIRE:
+      // Báo cháy thủ công (nút GPIO14) luôn giữ chốt cho đến khi nhấn giữ lại 5s hoặc reset MCU
+      if (manualFireAlarm) {
+        postFireHolding = false;
+        postFireHoldSec = 0;
+        break;
+      }
       if (!flameSafe) {
         postFireHolding = false;
         postFireHoldSec = 0;
@@ -429,7 +444,7 @@ void checkSensorsAndSafety(unsigned long now) {
 
   // 5. Gửi bản tin Event khi đổi trạng thái & gửi Telemetry định kỳ (5s NORMAL / 1s khi có sự cố)
   if (systemState != prevState) {
-    sendEvent();
+    sendEvent("SENSOR");
     sendTelemetry(now);
   } else if (isPumpOn() != prevPump || isAlarmOn() != prevAlarm ||
              lastTelemetryMs == 0 || (now - lastTelemetryMs) >= (systemState == STATE_NORMAL ? 5000UL : 1000UL)) {
@@ -468,9 +483,16 @@ void updateOutputs(unsigned long now) {
   digitalWrite(PIN_BUZZER, isAlarmOn() ? HIGH : LOW);
 
   bool ledOn = false;
-  if (systemState == STATE_ALARM_FIRE)     ledOn = true;
-  else if (systemState == STATE_ALARM_GAS) ledOn = ((now / 125UL) % 2UL) == 0; // Nháy nhanh 4 Hz
-  else if (systemState == STATE_WARNING)   ledOn = ((now / 500UL) % 2UL) == 0; // Nháy chậm 1 Hz
+  if (!alarmBtnStable && !alarmBtnLongPressHandled) {
+    // Phản hồi trực quan trong lúc đang ấn giữ nút báo cháy khẩn cấp GPIO14 (0–5s)
+    ledOn = ((now / 62UL) % 2UL) == 0; // Nháy nhanh ~8 Hz
+  } else if (systemState == STATE_ALARM_FIRE) {
+    ledOn = true;
+  } else if (systemState == STATE_ALARM_GAS) {
+    ledOn = ((now / 125UL) % 2UL) == 0; // Nháy nhanh 4 Hz
+  } else if (systemState == STATE_WARNING) {
+    ledOn = ((now / 500UL) % 2UL) == 0; // Nháy chậm 1 Hz
+  }
   digitalWrite(PIN_LED, ledOn ? HIGH : LOW);
   digitalWrite(PIN_SYS_LED, computeSystemLedState(now) ? HIGH : LOW);
 }
@@ -927,31 +949,104 @@ void onMqttMessage(char* topic, uint8_t* payload, unsigned int length) {
   }
 }
 
-void checkSilenceButton(unsigned long now) {
-  const bool rawHigh = (digitalRead(PIN_SILENCE_BTN) == HIGH);
-  if (rawHigh != btnLastRaw) {
-    btnLastRaw  = rawHigh;
-    btnChangeMs = now;
-  }
-  if ((now - btnChangeMs) >= BTN_DEBOUNCE_MS && rawHigh != btnStable) {
-    btnStable = rawHigh;
-    if (!btnStable) {
-      btnPressedMs        = now;
-      btnLongPressHandled = false;
-      if (isAlarmOn()) {
-        alarmSilenced = true;
-        Serial.println("[BTN] Da nhan nut tat coi vat ly -> Tat coi Buzzer");
-        updateOutputs(now);
-        sendTelemetry(now);
-      }
-    }
+void handleAlarmButtonHold(unsigned long now) {
+  if (systemState == STATE_NORMAL || systemState == STATE_WARNING) {
+    manualFireAlarm = true;
+    enterFireAlarm();
+    pumpMode = PUMP_AUTO;
+    Serial.println("[BTN] Giu nut khan cap GPIO14 (5s) -> BAT bao chay & bom thu cong");
+    updateOutputs(now);
+    sendEvent("MANUAL_BUTTON");
+    sendTelemetry(now);
+    return;
   }
 
-  // Giữ nút 5 giây khi hệ thống ở trạng thái NORMAL -> mở lại cổng cấu hình WiFiManager
-  if (!btnStable && !btnLongPressHandled && systemState == STATE_NORMAL &&
-      (now - btnPressedMs) >= BTN_WIFI_HOLD_MS) {
-    btnLongPressHandled = true;
+  if (systemState == STATE_ALARM_FIRE && manualFireAlarm) {
+    manualFireAlarm = false;
+    const bool noRealFlame = (flameVal * 10 < cfgFlameThreshold * 9);
+    if (noRealFlame) {
+      postFireHolding   = false;
+      postFireHoldSec   = 0;
+      pumpLimitReached  = false;
+      manualPumpStopped = false;
+      pumpMode          = PUMP_OFF;
+      if (!mqWarmup && gasVal >= cfgGasThreshold) {
+        systemState   = STATE_ALARM_GAS;
+        alarmSilenced = true;
+      } else {
+        systemState   = (mqWarmup || gasVal * 10 < cfgGasThreshold * 9) ? STATE_NORMAL : STATE_WARNING;
+        alarmSilenced = false;
+      }
+      Serial.println("[BTN] Giu nut khan cap GPIO14 (5s) -> TAT bao chay thu cong, bom & coi");
+      updateOutputs(now);
+      sendEvent("MANUAL_BUTTON");
+      sendTelemetry(now);
+    } else {
+      alarmSilenced     = true;
+      manualPumpStopped = true;
+      pumpMode          = PUMP_OFF;
+      Serial.println("[BTN] Giu nut GPIO14 (5s) -> Tat bom & coi (giu ALARM_FIRE vi van con lua that)");
+      updateOutputs(now);
+      sendTelemetry(now);
+    }
+    return;
+  }
+
+  if (systemState == STATE_ALARM_FIRE) {
+    alarmSilenced     = true;
+    manualPumpStopped = true;
+    pumpMode          = PUMP_OFF;
+    Serial.println("[BTN] Giu nut GPIO14 (5s) -> Tat dong thoi bom & coi bao chay");
+    updateOutputs(now);
+    sendTelemetry(now);
+    return;
+  }
+
+  // STATE_ALARM_GAS: tắt còi báo gas, bơm vẫn khóa cứng OFF
+  alarmSilenced = true;
+  pumpMode      = PUMP_OFF;
+  Serial.println("[BTN] Giu nut GPIO14 (5s) -> Tat coi bao gas (bom van khoa OFF)");
+  updateOutputs(now);
+  sendTelemetry(now);
+}
+
+void checkButtons(unsigned long now) {
+  // 1. Nút cấu hình WiFi (GPIO33): CHỈ giữ 5s ở trạng thái NORMAL để mở WiFiManager AP
+  const bool wifiRawHigh = (digitalRead(PIN_WIFI_BTN) == HIGH);
+  if (wifiRawHigh != wifiBtnLastRaw) {
+    wifiBtnLastRaw  = wifiRawHigh;
+    wifiBtnChangeMs = now;
+  }
+  if ((now - wifiBtnChangeMs) >= BTN_DEBOUNCE_MS && wifiRawHigh != wifiBtnStable) {
+    wifiBtnStable = wifiRawHigh;
+    if (!wifiBtnStable) {
+      wifiBtnPressedMs        = now;
+      wifiBtnLongPressHandled = false;
+    }
+  }
+  if (!wifiBtnStable && !wifiBtnLongPressHandled && systemState == STATE_NORMAL &&
+      (now - wifiBtnPressedMs) >= BTN_WIFI_HOLD_MS) {
+    wifiBtnLongPressHandled = true;
     openWifiConfigPortal();
+  }
+
+  // 2. Nút báo cháy khẩn cấp & tắt bơm/còi tại chỗ (GPIO14): bắt buộc giữ 5s
+  const bool alarmRawHigh = (digitalRead(PIN_ALARM_BTN) == HIGH);
+  if (alarmRawHigh != alarmBtnLastRaw) {
+    alarmBtnLastRaw  = alarmRawHigh;
+    alarmBtnChangeMs = now;
+  }
+  if ((now - alarmBtnChangeMs) >= BTN_DEBOUNCE_MS && alarmRawHigh != alarmBtnStable) {
+    alarmBtnStable = alarmRawHigh;
+    if (!alarmBtnStable) {
+      alarmBtnPressedMs        = now;
+      alarmBtnLongPressHandled = false;
+    }
+  }
+  if (!alarmBtnStable && !alarmBtnLongPressHandled &&
+      (now - alarmBtnPressedMs) >= BTN_ALARM_HOLD_MS) {
+    alarmBtnLongPressHandled = true;
+    handleAlarmButtonHold(now);
   }
 }
 
@@ -971,7 +1066,8 @@ void setup() {
   pinMode(PIN_SYS_LED, OUTPUT);
   digitalWrite(PIN_SYS_LED, LOW);
 
-  pinMode(PIN_SILENCE_BTN, INPUT_PULLUP);
+  pinMode(PIN_WIFI_BTN, INPUT_PULLUP);
+  pinMode(PIN_ALARM_BTN, INPUT_PULLUP);
 
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_FLAME, ADC_11db);
@@ -980,9 +1076,10 @@ void setup() {
 
   Serial.begin(115200);
   loadConfigFromNvs();
-  bootMs       = millis();
-  lastSampleMs = bootMs;
-  btnLastRaw   = btnStable = (digitalRead(PIN_SILENCE_BTN) == HIGH);
+  bootMs           = millis();
+  lastSampleMs     = bootMs;
+  wifiBtnLastRaw   = wifiBtnStable  = (digitalRead(PIN_WIFI_BTN) == HIGH);
+  alarmBtnLastRaw  = alarmBtnStable = (digitalRead(PIN_ALARM_BTN) == HIGH);
 
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 0, 0)
   esp_task_wdt_config_t wdtCfg = {WDT_TIMEOUT_SEC * 1000U, (1U << portNUM_PROCESSORS) - 1U, true};
@@ -1027,7 +1124,7 @@ void loop() {
   esp_task_wdt_reset();
   const unsigned long now = millis();
 
-  checkSilenceButton(now);
+  checkButtons(now);
 
   if (now - lastSampleMs >= SAMPLE_INTERVAL_MS) {
     lastSampleMs += SAMPLE_INTERVAL_MS;

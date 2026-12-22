@@ -138,6 +138,7 @@ erDiagram
 | `alarm_on`     | `BOOLEAN`                             | `NOT NULL`                                                                        |
 | `mq_warmup`    | `BOOLEAN`                             | `NOT NULL, DEFAULT FALSE`                                                         |
 | `pump_limit`   | `BOOLEAN`                             | `NOT NULL, DEFAULT FALSE`                                                         |
+| `manual_alarm` | `BOOLEAN`                             | `NOT NULL, DEFAULT FALSE` (latched via physical `GPIO14` 5s-hold alarm button)    |
 
 - **Index:** `INDEX idx_readings_device_time ON sensor_readings (device_id, recorded_at DESC)` (auto-cleaned after 30 days by a daily timer).
 
@@ -149,7 +150,8 @@ erDiagram
 | `device_id`      | `VARCHAR(50)`                         | `NOT NULL, FK → devices(device_id) ON DELETE CASCADE`    |
 | `incident_type`  | `VARCHAR(20)`                         | `NOT NULL, CHECK (incident_type IN ('FIRE','GAS_LEAK'))` |
 | `severity`       | `VARCHAR(20)`                         | `NOT NULL, CHECK (severity IN ('WARNING','ALARM'))`      |
-| `status`         | `VARCHAR(20)`                         | `NOT NULL, CHECK (status IN ('OPEN','CLOSED'))`          |
+| `status`         | `VARCHAR(20)`                         | `NOT NULL, CHECK (status IN ('OPEN','CLOSED'))`                      |
+| `trigger_source` | `VARCHAR(20)`                         | `NOT NULL, DEFAULT 'SENSOR', CHECK (trigger_source IN ('SENSOR','MANUAL_BUTTON'))` |
 | `peak_flame`     | `INT`                                 | `NOT NULL, DEFAULT 0`                                    |
 | `peak_gas`       | `INT`                                 | `NOT NULL, DEFAULT 0`                                    |
 | `pump_activated` | `BOOLEAN`                             | `NOT NULL, DEFAULT FALSE`                                |

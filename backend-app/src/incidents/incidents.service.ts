@@ -89,6 +89,7 @@ export class IncidentsService {
       incident_type: inc.incidentType,
       severity: inc.severity,
       status: inc.status,
+      trigger_source: inc.triggerSource,
       peak_flame: inc.peakFlame,
       peak_gas: inc.peakGas,
       pump_activated: inc.pumpActivated,

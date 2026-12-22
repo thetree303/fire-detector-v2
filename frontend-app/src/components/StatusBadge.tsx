@@ -4,6 +4,7 @@ import type {
   DeviceStatus,
   IncidentSeverity,
   IncidentStatus,
+  IncidentTriggerSource,
   IncidentType,
   SystemState,
 } from "../api/fireApi";
@@ -125,6 +126,25 @@ export function CommandStatusBadge({ status }: { status: CommandStatus }) {
       className={`inline-flex items-center px-2 py-0.5 text-[11px] uppercase tracking-wide border ${styles[status]}`}
     >
       {labels[status]}
+    </span>
+  );
+}
+
+export function TriggerSourceBadge({
+  source,
+}: {
+  source?: IncidentTriggerSource;
+}) {
+  if (source === "MANUAL_BUTTON") {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 text-[11px] uppercase tracking-wide border border-black bg-black text-white font-medium">
+        THỦ CÔNG
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center px-2 py-0.5 text-[11px] uppercase tracking-wide border border-secondary text-secondary">
+      TỰ ĐỘNG
     </span>
   );
 }

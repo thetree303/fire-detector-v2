@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { IncidentTriggerSource } from '../incidents/enums/incident.enum.js';
 import { SystemState } from '../sensor-readings/enums/system-state.enum.js';
 import {
   parseEventPayload,
@@ -45,7 +46,23 @@ describe('mqtt-payloads', () => {
       alarm_on: false,
       mq_warmup: false,
       pump_limit: false,
+      manual_alarm: false,
     });
+
+    const validManual = JSON.stringify({
+      v: 1,
+      flame: 120,
+      gas: 390,
+      temperature: 28.5,
+      humidity: 65.0,
+      system_state: 'ALARM_FIRE',
+      pump_on: true,
+      alarm_on: true,
+      mq_warmup: false,
+      pump_limit: false,
+      manual_alarm: true,
+    });
+    expect(parseTelemetryPayload(validManual)?.manual_alarm).toBe(true);
 
     expect(parseTelemetryPayload('{"v":2}')).toBeNull();
     expect(
@@ -80,11 +97,25 @@ describe('mqtt-payloads', () => {
       ),
     ).toEqual({
       v: 1,
-      system_state: SystemState.ALARM_FIRE,
+      system_state: 'ALARM_FIRE',
       flame: 3200,
       gas: 480,
       pump_on: true,
+      trigger_source: IncidentTriggerSource.SENSOR,
     });
+
+    expect(
+      parseEventPayload(
+        JSON.stringify({
+          v: 1,
+          system_state: 'ALARM_FIRE',
+          flame: 50,
+          gas: 120,
+          pump_on: true,
+          trigger_source: 'MANUAL_BUTTON',
+        }),
+      )?.trigger_source,
+    ).toBe(IncidentTriggerSource.MANUAL_BUTTON);
 
     expect(
       parseEventPayload(

@@ -10,6 +10,7 @@ import {
 } from 'firebase-admin/app';
 import { getMessaging, type Messaging } from 'firebase-admin/messaging';
 import { DataSource } from 'typeorm';
+import { IncidentTriggerSource } from '../incidents/enums/incident.enum.js';
 import { UserRole } from '../users/enums/user-role.enum.js';
 
 export type NotificationKind =
@@ -25,6 +26,7 @@ export interface IncidentPushPayload {
   deviceName: string;
   peakFlame: number;
   peakGas: number;
+  triggerSource?: IncidentTriggerSource;
 }
 
 const DEAD_TOKEN_CODES = new Set([
@@ -118,24 +120,30 @@ export class NotificationsService implements OnModuleInit {
   ): { title: string; body: string } {
     switch (kind) {
       case 'INCIDENT_ALARM_FIRE':
+        if (info.triggerSource === IncidentTriggerSource.MANUAL_BUTTON) {
+          return {
+            title: `BÁO CHÁY THỦ CÔNG - ${info.deviceName}`,
+            body: `Kích hoạt báo cháy và bơm nước trực tiếp tại ${info.deviceId}.`,
+          };
+        }
         return {
           title: `BÁO CHÁY KHẨN CẤP - ${info.deviceName}`,
-          body: `Phát hiện cháy tại ${info.deviceId} (Lửa: ${info.peakFlame}, Gas: ${info.peakGas}). Nhấn để xem chi tiết.`,
+          body: `Phát hiện cháy tại ${info.deviceId} (Lửa: ${info.peakFlame}, Gas: ${info.peakGas}).`,
         };
       case 'INCIDENT_ALARM_GAS':
         return {
           title: `RÒ RỈ KHÍ GAS - ${info.deviceName}`,
-          body: `Phát hiện rò rỉ gas tại ${info.deviceId} (Gas: ${info.peakGas}). Máy bơm nước đang được khóa an toàn.`,
+          body: `Phát hiện rò rỉ gas tại ${info.deviceId} (Gas: ${info.peakGas}).`,
         };
       case 'INCIDENT_WARNING':
         return {
           title: `Cảnh báo sớm - ${info.deviceName}`,
-          body: `Nguy cơ cháy xảy ra tại ${info.deviceId}. Nhấn để theo dõi trực tiếp.`,
+          body: `Nguy cơ cháy xảy ra tại ${info.deviceId}.`,
         };
       case 'INCIDENT_CLOSED':
         return {
           title: `Sự cố #${info.incidentId} đã kết thúc`,
-          body: `Thiết bị ${info.deviceName} (${info.deviceId}) đã trở về trạng thái an toàn NORMAL.`,
+          body: `Thiết bị ${info.deviceName} (${info.deviceId}) đã trở về trạng thái an toàn.`,
         };
       default:
         return {

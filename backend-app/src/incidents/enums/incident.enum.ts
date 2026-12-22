@@ -12,3 +12,8 @@ export enum IncidentStatus {
   OPEN = 'OPEN',
   CLOSED = 'CLOSED',
 }
+
+export enum IncidentTriggerSource {
+  SENSOR = 'SENSOR',
+  MANUAL_BUTTON = 'MANUAL_BUTTON',
+}

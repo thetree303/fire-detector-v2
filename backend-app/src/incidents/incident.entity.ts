@@ -7,7 +7,12 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { Device } from '../devices/device.entity.js';
-import { IncidentSeverity, IncidentStatus, IncidentType } from './enums/incident.enum.js';
+import {
+  IncidentSeverity,
+  IncidentStatus,
+  IncidentTriggerSource,
+  IncidentType,
+} from './enums/incident.enum.js';
 
 @Entity({ name: 'incidents' })
 export class Incident {
@@ -25,6 +30,14 @@ export class Incident {
 
   @Column({ type: 'varchar', length: 20 })
   status: IncidentStatus;
+
+  @Column({
+    type: 'varchar',
+    length: 20,
+    name: 'trigger_source',
+    default: IncidentTriggerSource.SENSOR,
+  })
+  triggerSource: IncidentTriggerSource;
 
   @Column({ type: 'int', name: 'peak_flame', default: 0 })
   peakFlame: number;

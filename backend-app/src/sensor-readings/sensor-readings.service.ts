@@ -99,6 +99,7 @@ export class SensorReadingsService implements OnApplicationBootstrap {
         alarm_on: r.alarmOn,
         mq_warmup: r.mqWarmup,
         pump_limit: r.pumpLimit,
+        manual_alarm: r.manualAlarm,
       })),
     };
   }

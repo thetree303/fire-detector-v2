@@ -27,7 +27,8 @@
 static unsigned long g_mock_millis = 0;
 static int g_pin_out[40] = {0};
 static int g_adc_in[40]  = {0};
-static int g_btn_pin     = HIGH;
+static int g_wifi_btn_pin  = HIGH;
+static int g_alarm_btn_pin = HIGH;
 static char g_last_log[512] = {0};
 
 static int  g_wifi_status = WL_DISCONNECTED;
@@ -154,7 +155,11 @@ struct Preferences {
 inline unsigned long millis() { return g_mock_millis; }
 inline void pinMode(uint8_t, uint8_t) {}
 inline void digitalWrite(uint8_t pin, uint8_t val) { if (pin < 40) g_pin_out[pin] = val; }
-inline int  digitalRead(uint8_t pin) { return (pin == 33) ? g_btn_pin : HIGH; }
+inline int  digitalRead(uint8_t pin) {
+  if (pin == 33) return g_wifi_btn_pin;
+  if (pin == 14) return g_alarm_btn_pin;
+  return HIGH;
+}
 inline int  analogRead(uint8_t pin)  { return (pin < 40) ? g_adc_in[pin] : 0; }
 inline void analogReadResolution(uint8_t) {}
 inline void analogSetPinAttenuation(uint8_t, int) {}
@@ -326,7 +331,8 @@ static void setNormalizedSensors(int flameNorm, int gasNorm) {
 static void resetMcu(bool online = false, bool wipeNvs = true) {
   if (wipeNvs) clearMockNvs();
   g_mock_millis           = 0;
-  g_btn_pin               = HIGH;
+  g_wifi_btn_pin          = HIGH;
+  g_alarm_btn_pin         = HIGH;
   g_wifi_status           = online ? WL_CONNECTED : WL_DISCONNECTED;
   g_wm_blocking           = true;
   g_wm_portal_active      = false;
@@ -348,7 +354,8 @@ static void resetMcu(bool online = false, bool wipeNvs = true) {
   g_tls_ca_set            = false;
   g_tls_cert_set          = false;
   g_tls_key_set           = false;
-  btnLongPressHandled     = false;
+  wifiBtnLongPressHandled  = false;
+  alarmBtnLongPressHandled = false;
   lastMqttAttemptMs       = 0;
   lastStatusMs            = 0;
   lastWifiRetryMs         = 0;
@@ -362,6 +369,7 @@ static void resetMcu(bool online = false, bool wipeNvs = true) {
   g_mock_dht_hum          = 65.0f;
   mqWarmup                = true;
   alarmSilenced           = false;
+  manualFireAlarm         = false;
   pumpLimitReached        = false;
   manualPumpStopped       = false;
   postFireHolding         = false;
@@ -427,21 +435,31 @@ int main() {
   assert(systemState == STATE_ALARM_GAS && isAlarmOn() && !isPumpOn());
   assert(strcmp(executeRemoteCommand("PUMP_ON", 15, g_mock_millis), "GAS_HAZARD") == 0);
 
+  // TC-04, TC-08 & tách nút: GPIO33 không tắt còi và không mở AP khi báo động; giữ GPIO14 5s tắt còi báo gas (bơm vẫn khóa OFF)
   g_wm_portal_active = false;
   g_wm_start_portal_calls = 0;
-  g_btn_pin = LOW;
+  g_wifi_btn_pin = LOW;
   g_mock_millis += 10; loop();
   g_mock_millis += 60; loop();
-  assert(!isAlarmOn() && systemState == STATE_ALARM_GAS);
-  g_mock_millis += 5500; loop(); // Giữ 5.5s trong lúc báo động vẫn KHÔNG mở AP
-  assert(g_wm_start_portal_calls == 0);
-  g_btn_pin = HIGH;
+  assert(isAlarmOn() && systemState == STATE_ALARM_GAS);
+  g_mock_millis += 5500; loop(); // Giữ GPIO33 5.5s trong lúc báo động vẫn KHÔNG mở AP và KHÔNG tắt còi
+  assert(g_wm_start_portal_calls == 0 && isAlarmOn());
+  g_wifi_btn_pin = HIGH;
+  g_mock_millis += 100; loop();
+
+  g_alarm_btn_pin = LOW;
+  g_mock_millis += 10; loop();
+  g_mock_millis += 60; loop();
+  assert(isAlarmOn()); // Nhấn nhanh chưa đủ 5s chưa tắt
+  g_mock_millis += 5000; loop();
+  assert(!isAlarmOn() && !isPumpOn() && systemState == STATE_ALARM_GAS);
+  g_alarm_btn_pin = HIGH;
   g_mock_millis += 100; loop();
 
   setNormalizedSensors(3200, 2900);
   stepSeconds(5);
   assert(systemState == STATE_ALARM_FIRE && isAlarmOn() && isPumpOn());
-  printf("[PASS] TC-04, TC-08 & Nut tat coi: Ro gas khoa cung bom, giu nut khi bao dong khong mo AP\n");
+  printf("[PASS] TC-04, TC-08 & Tach nut GPIO33/GPIO14: Ro gas khoa cung bom, GPIO14 giu 5s tat coi\n");
 
   // TC-05: Bơm tự động chạy quá 60s -> tự ngắt bảo vệ (pump_limit = true)
   resetMcu(false);
@@ -480,8 +498,8 @@ int main() {
   assert(strcmp(g_last_pub_topic, "fire/" DEVICE_ID "/status") == 0);
   assert(g_last_pub_retained == true);
 
-  // Giữ nút 5s ở trạng thái NORMAL -> mở lại AP "FireDetector-Setup"
-  g_btn_pin = LOW;
+  // Giữ nút GPIO33 5s ở trạng thái NORMAL -> mở lại AP "FireDetector-Setup"
+  g_wifi_btn_pin = LOW;
   g_mock_millis += 10; loop();
   g_mock_millis += 60; loop();
   assert(g_wm_start_portal_calls == 0);
@@ -773,7 +791,94 @@ int main() {
   assert(strstr(g_last_pub_payload, "\"temperature\":null,\"humidity\":null") != nullptr);
   printf("[PASS] DHT-01: DHT11 (GPIO4) gui nhiet do/do am (hoac null khi loi), khong kich hoat canh bao\n");
 
-  printf("\nALL PHASE 1 + PHASE 2 + PHASE 4 + SECURITY + DHT11 FIRMWARE TESTS PASSED!\n");
+  // MAN-01: Nhấn giữ GPIO14 < 5s không kích hoạt; giữ đủ 5s kích hoạt ALARM_FIRE + bơm + còi, phát MANUAL_BUTTON và chốt giữ
+  resetMcu(true);
+  stepSeconds(1);
+  clearPubHistory();
+  g_alarm_btn_pin = LOW;
+  g_mock_millis += 10; loop();
+  g_mock_millis += 60; loop();
+  g_mock_millis += 4000; loop(); // Mới giữ 4.06s -> chưa kích hoạt
+  assert(systemState == STATE_NORMAL && !manualFireAlarm && !isPumpOn() && !isAlarmOn());
+  g_alarm_btn_pin = HIGH;
+  g_mock_millis += 100; loop();
+  assert(systemState == STATE_NORMAL && !manualFireAlarm);
+
+  // Giữ đủ 5s liên tiếp
+  g_alarm_btn_pin = LOW;
+  g_mock_millis += 10; loop();
+  g_mock_millis += 60; loop();
+  g_mock_millis += 4950; loop();
+  assert(systemState == STATE_ALARM_FIRE && manualFireAlarm && isPumpOn() && isAlarmOn());
+  assert(g_pin_out[PIN_PUMP] == PUMP_ON_LEVEL && g_pin_out[PIN_BUZZER] == HIGH);
+  assert(g_pub_hist_count == 2);
+  assert(strcmp(g_pub_hist[0].topic, TOPIC_EVENT) == 0);
+  assert(strstr(g_pub_hist[0].payload, "\"system_state\":\"ALARM_FIRE\"") != nullptr);
+  assert(strstr(g_pub_hist[0].payload, "\"trigger_source\":\"MANUAL_BUTTON\"") != nullptr);
+  assert(strcmp(g_pub_hist[1].topic, TOPIC_TELEMETRY) == 0);
+  assert(strstr(g_pub_hist[1].payload, "\"manual_alarm\":true") != nullptr);
+  g_alarm_btn_pin = HIGH;
+  g_mock_millis += 100; loop();
+
+  // Dù cảm biến lửa = 100 (an toàn) sau 15s vẫn PHẢI giữ chốt báo cháy thủ công
+  stepSeconds(15);
+  assert(systemState == STATE_ALARM_FIRE && manualFireAlarm && isPumpOn() && isAlarmOn());
+  printf("[PASS] MAN-01: Giu nut GPIO14 5s bat bao chay thu cong + bom + coi, chot giu & gui MANUAL_BUTTON\n");
+
+  // MAN-02: Giữ lại GPIO14 5s khi cảm biến an toàn -> tắt đồng thời bơm & còi, về ngay NORMAL
+  clearPubHistory();
+  g_alarm_btn_pin = LOW;
+  g_mock_millis += 10; loop();
+  g_mock_millis += 60; loop();
+  g_mock_millis += 5000; loop();
+  assert(systemState == STATE_NORMAL && !manualFireAlarm && !isPumpOn() && !isAlarmOn());
+  assert(g_pin_out[PIN_PUMP] == PUMP_OFF_LEVEL && g_pin_out[PIN_BUZZER] == LOW);
+  assert(strcmp(g_pub_hist[0].topic, TOPIC_EVENT) == 0);
+  assert(strstr(g_pub_hist[0].payload, "\"system_state\":\"NORMAL\"") != nullptr);
+  assert(strstr(g_pub_hist[0].payload, "\"trigger_source\":\"MANUAL_BUTTON\"") != nullptr);
+  g_alarm_btn_pin = HIGH;
+  g_mock_millis += 100; loop();
+  printf("[PASS] MAN-02: Giu lai GPIO14 5s tat dong thoi bom & coi, ve ngay NORMAL\n");
+
+  // MAN-03: Khi ALARM_FIRE do cảm biến -> nhấn nhanh GPIO33 không tắt còi; giữ GPIO14 5s tắt đồng thời bơm & còi
+  resetMcu(true);
+  stepSeconds(1);
+  setNormalizedSensors(3300, 300);
+  stepSeconds(5);
+  assert(systemState == STATE_ALARM_FIRE && !manualFireAlarm && isPumpOn() && isAlarmOn());
+  g_wifi_btn_pin = LOW;
+  g_mock_millis += 10; loop();
+  g_mock_millis += 60; loop();
+  g_wifi_btn_pin = HIGH;
+  g_mock_millis += 100; loop();
+  assert(isAlarmOn() && isPumpOn()); // GPIO33 không được tắt còi nữa
+
+  g_alarm_btn_pin = LOW;
+  g_mock_millis += 10; loop();
+  g_mock_millis += 60; loop();
+  g_mock_millis += 5000; loop();
+  assert(systemState == STATE_ALARM_FIRE && !isPumpOn() && !isAlarmOn() && manualPumpStopped && alarmSilenced);
+  g_alarm_btn_pin = HIGH;
+  g_mock_millis += 100; loop();
+  printf("[PASS] MAN-03: ALARM_FIRE cam bien -> GPIO33 khong tac dung, giu GPIO14 5s tat dong thoi bom & coi\n");
+
+  // MAN-04: Báo cháy thủ công vẫn tự ngắt bơm bảo vệ ở max_pump_duration_sec (60s) và fail-safe sau reset
+  resetMcu(true);
+  stepSeconds(1);
+  g_alarm_btn_pin = LOW;
+  g_mock_millis += 10; loop();
+  g_mock_millis += 60; loop();
+  g_mock_millis += 5000; loop();
+  g_alarm_btn_pin = HIGH;
+  g_mock_millis += 100; loop();
+  assert(manualFireAlarm && isPumpOn());
+  stepSeconds(60);
+  assert(manualFireAlarm && !isPumpOn() && pumpLimitReached && isAlarmOn());
+  resetMcu(false);
+  assert(!manualFireAlarm && systemState == STATE_NORMAL && !isPumpOn() && !isAlarmOn());
+  printf("[PASS] MAN-04: Bao chay thu cong van ngat bao ve bom 60s & fail-safe OFF khi reset MCU\n");
+
+  printf("\nALL PHASE 1 + PHASE 2 + PHASE 4 + SECURITY + DHT11 + MANUAL BUTTON TESTS PASSED!\n");
   return 0;
 }
 

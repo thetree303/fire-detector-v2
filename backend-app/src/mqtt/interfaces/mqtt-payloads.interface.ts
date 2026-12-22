@@ -1,3 +1,4 @@
+import { IncidentTriggerSource } from '../../incidents/enums/incident.enum.js';
 import { SystemState } from '../../sensor-readings/enums/system-state.enum.js';
 
 export type FireTopicKind = 'telemetry' | 'event' | 'status' | 'cmd/ack';
@@ -18,6 +19,7 @@ export interface TelemetryPayload {
   alarm_on: boolean;
   mq_warmup: boolean;
   pump_limit: boolean;
+  manual_alarm: boolean;
 }
 
 export interface EventPayload {
@@ -26,6 +28,7 @@ export interface EventPayload {
   flame: number;
   gas: number;
   pump_on: boolean;
+  trigger_source: IncidentTriggerSource;
 }
 
 export interface StatusPayload {
@@ -108,6 +111,7 @@ export function parseTelemetryPayload(raw: string): TelemetryPayload | null {
     alarm_on: obj.alarm_on,
     mq_warmup: obj.mq_warmup,
     pump_limit: obj.pump_limit,
+    manual_alarm: obj.manual_alarm === true,
   };
 }
 
@@ -122,12 +126,17 @@ export function parseEventPayload(raw: string): EventPayload | null {
   ) {
     return null;
   }
+  const triggerSource =
+    obj.trigger_source === IncidentTriggerSource.MANUAL_BUTTON
+      ? IncidentTriggerSource.MANUAL_BUTTON
+      : IncidentTriggerSource.SENSOR;
   return {
     v: 1,
     system_state: obj.system_state,
     flame: obj.flame,
     gas: obj.gas,
     pump_on: obj.pump_on,
+    trigger_source: triggerSource,
   };
 }
 

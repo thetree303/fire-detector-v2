@@ -49,6 +49,9 @@ export class SensorReading {
   @Column({ type: 'boolean', name: 'pump_limit', default: false })
   pumpLimit: boolean;
 
+  @Column({ type: 'boolean', name: 'manual_alarm', default: false })
+  manualAlarm: boolean;
+
   @ManyToOne(() => Device, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'device_id' })
   device: Device;

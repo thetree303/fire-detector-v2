@@ -8,6 +8,7 @@ export type DeviceStatus = 'ONLINE' | 'OFFLINE';
 export type IncidentType = 'FIRE' | 'GAS_LEAK';
 export type IncidentSeverity = 'WARNING' | 'ALARM';
 export type IncidentStatus = 'OPEN' | 'CLOSED';
+export type IncidentTriggerSource = 'SENSOR' | 'MANUAL_BUTTON';
 export type CommandType = 'PUMP_ON' | 'PUMP_OFF' | 'SILENCE_ALARM';
 export type CommandStatus = 'PENDING' | 'EXECUTED' | 'REJECTED' | 'TIMEOUT';
 
@@ -35,6 +36,7 @@ export interface LatestReading {
   alarm_on: boolean;
   mq_warmup: boolean;
   pump_limit: boolean;
+  manual_alarm?: boolean;
   stale: boolean;
 }
 
@@ -54,6 +56,7 @@ export interface IncidentItem {
   incident_type: IncidentType;
   severity: IncidentSeverity;
   status: IncidentStatus;
+  trigger_source?: IncidentTriggerSource;
   peak_flame: number;
   peak_gas: number;
   pump_activated: boolean;
@@ -78,6 +81,7 @@ export interface ReadingPoint {
   alarm_on: boolean;
   mq_warmup: boolean;
   pump_limit: boolean;
+  manual_alarm?: boolean;
 }
 
 export interface ReadingsResponse {
