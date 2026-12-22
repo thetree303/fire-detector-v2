@@ -210,9 +210,31 @@ describe('MqttIngestService', () => {
     );
   });
 
-  it('auto-closes stale OPEN incident when NORMAL telemetry arrives (e.g. after ESP32 brown-out reset)', async () => {
+  it('auto-closes stale OPEN incident when NORMAL telemetry arrives and ignores empty PostgreSQL RETURNING tuples', async () => {
+    // Trường hợp 1: Không có sự cố OPEN nào -> TypeORM PostgreSQL trả về [[], 0] -> KHÔNG được gửi FCM
+    dataSource.query.mockResolvedValueOnce([[], 0]);
+    await service.handleMessage(
+      'fire/dk-01/telemetry',
+      JSON.stringify({
+        v: 1,
+        flame: 50,
+        gas: 180,
+        temperature: 27.0,
+        humidity: 66.0,
+        system_state: 'NORMAL',
+        pump_on: false,
+        alarm_on: false,
+        mq_warmup: false,
+        pump_limit: false,
+      }),
+      false,
+    );
+    expect(notificationsService.sendIncidentAlert).not.toHaveBeenCalled();
+
+    // Trường hợp 2: Có sự cố OPEN bị treo -> TypeORM PostgreSQL trả về [[row], 1] -> tự đóng & gửi 1 FCM
     dataSource.query.mockResolvedValueOnce([
-      { incident_id: '7', peak_flame: 3200, peak_gas: 400 },
+      [{ incident_id: '7', peak_flame: 3200, peak_gas: 400 }],
+      1,
     ]);
 
     await service.handleMessage(

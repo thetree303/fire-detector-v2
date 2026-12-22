@@ -2,6 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
+import { extractReturningRows } from '../common/utils/pg-returning.util.js';
 import { Device } from '../devices/device.entity.js';
 import type { GetReadingsQueryDto } from './dto/get-readings-query.dto.js';
 import { SensorReading } from './sensor-reading.entity.js';
@@ -63,11 +64,10 @@ export class SensorReadingsService {
   /** JOB ĐỊNH KỲ (3h sáng mỗi ngày): Xóa dữ liệu sensor_readings cũ hơn 30 ngày */
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
   async cleanupOldReadings(): Promise<number> {
-    const result = (await this.dataSource.query(
+    const raw: unknown = await this.dataSource.query(
       `DELETE FROM sensor_readings WHERE recorded_at < NOW() - INTERVAL '30 days' RETURNING reading_id`,
-    )) as unknown[];
-
-    const deleted = Array.isArray(result) ? result.length : 0;
+    );
+    const deleted = extractReturningRows<{ reading_id: string }>(raw).length;
     if (deleted > 0) {
       this.logger.log(`Retention cleanup removed ${deleted} sensor_readings older than 30 days`);
     }

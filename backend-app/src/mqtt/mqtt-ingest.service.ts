@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { extractReturningRows } from '../common/utils/pg-returning.util.js';
 import { DeviceCommand } from '../devices/device-command.entity.js';
 import { Device } from '../devices/device.entity.js';
 import { CommandStatus } from '../devices/enums/command.enum.js';
@@ -113,7 +114,7 @@ export class MqttIngestService {
 
     if (payload.system_state === SystemState.NORMAL) {
       // Tự động đóng sự cố OPEN còn treo nếu bị rớt gói event NORMAL hoặc ESP32 vừa khởi động lại (brown-out)
-      const closedRows = (await this.dataSource.query(
+      const rawClosed: unknown = await this.dataSource.query(
         `UPDATE incidents
             SET status = 'CLOSED',
                 closed_at = $2,
@@ -123,11 +124,12 @@ export class MqttIngestService {
           WHERE device_id = $1 AND status = 'OPEN'
        RETURNING incident_id, peak_flame, peak_gas`,
         [deviceId, now, payload.flame, payload.gas, payload.pump_on],
-      )) as Array<{
+      );
+      const closedRows = extractReturningRows<{
         incident_id: string;
         peak_flame: number;
         peak_gas: number;
-      }>;
+      }>(rawClosed);
 
       if (closedRows.length > 0) {
         const closed = closedRows[0];

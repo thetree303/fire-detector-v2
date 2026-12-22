@@ -10,6 +10,7 @@ import {
 import { Interval } from '@nestjs/schedule';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { extractReturningRows } from '../common/utils/pg-returning.util.js';
 import { IncidentStatus } from '../incidents/enums/incident.enum.js';
 import { Incident } from '../incidents/incident.entity.js';
 import { MqttService } from '../mqtt/mqtt.service.js';
@@ -285,13 +286,14 @@ export class DevicesService {
   /** JOB ĐỊNH KỲ (mỗi 30 giây): Đánh dấu OFFLINE cho thiết bị im lặng quá 90 giây và báo FCM tới ADMIN */
   @Interval(30_000)
   async sweepOfflineDevices(): Promise<number> {
-    const rows = (await this.dataSource.query(
+    const raw: unknown = await this.dataSource.query(
       `UPDATE devices
           SET status = 'OFFLINE'
         WHERE status = 'ONLINE'
           AND (last_seen_at IS NULL OR last_seen_at < NOW() - INTERVAL '90 seconds')
        RETURNING device_id, device_name`,
-    )) as Array<{ device_id: string; device_name: string }>;
+    );
+    const rows = extractReturningRows<{ device_id: string; device_name: string }>(raw);
 
     for (const row of rows) {
       this.logger.warn(`Device "${row.device_id}" timed out (>90s silent) -> OFFLINE`);

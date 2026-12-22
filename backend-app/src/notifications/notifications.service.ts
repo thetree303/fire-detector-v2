@@ -119,22 +119,22 @@ export class NotificationsService implements OnModuleInit {
     switch (kind) {
       case 'INCIDENT_ALARM_FIRE':
         return {
-          title: `🔥 BÁO CHÁY KHẨN CẤP - ${info.deviceName}`,
+          title: `BÁO CHÁY KHẨN CẤP - ${info.deviceName}`,
           body: `Phát hiện cháy tại ${info.deviceId} (Lửa: ${info.peakFlame}, Gas: ${info.peakGas}). Nhấn để xem chi tiết.`,
         };
       case 'INCIDENT_ALARM_GAS':
         return {
-          title: `⚠️ RÒ RỈ KHÍ GAS - ${info.deviceName}`,
+          title: `RÒ RỈ KHÍ GAS - ${info.deviceName}`,
           body: `Phát hiện rò rỉ gas tại ${info.deviceId} (Gas: ${info.peakGas}). Máy bơm nước đang được khóa an toàn.`,
         };
       case 'INCIDENT_WARNING':
         return {
-          title: `⚡ Cảnh báo sớm - ${info.deviceName}`,
-          body: `Khói/Gas vượt ngưỡng cảnh báo tại ${info.deviceId}. Nhấn để theo dõi trực tiếp.`,
+          title: `Cảnh báo sớm - ${info.deviceName}`,
+          body: `Nguy cơ cháy xảy ra tại ${info.deviceId}. Nhấn để theo dõi trực tiếp.`,
         };
       case 'INCIDENT_CLOSED':
         return {
-          title: `✅ Sự cố #${info.incidentId} đã kết thúc`,
+          title: `Sự cố #${info.incidentId} đã kết thúc`,
           body: `Thiết bị ${info.deviceName} (${info.deviceId}) đã trở về trạng thái an toàn NORMAL.`,
         };
       default:

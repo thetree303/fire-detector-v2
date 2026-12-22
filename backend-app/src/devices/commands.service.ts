@@ -12,6 +12,7 @@ import {
 import { Interval } from '@nestjs/schedule';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { extractReturningRows } from '../common/utils/pg-returning.util.js';
 import { MqttService } from '../mqtt/mqtt.service.js';
 import { DeviceCommand } from './device-command.entity.js';
 import { Device } from './device.entity.js';
@@ -155,13 +156,14 @@ export class CommandsService {
   /** JOB ĐỊNH KỲ (mỗi 2 giây): Đánh dấu TIMEOUT cho lệnh PENDING quá 10 giây không có phản hồi ACK */
   @Interval(2000)
   async sweepTimedOutCommands(): Promise<number> {
-    const rows = (await this.dataSource.query(
+    const raw: unknown = await this.dataSource.query(
       `UPDATE device_commands
           SET status = 'TIMEOUT'
         WHERE status = 'PENDING'
           AND issued_at < NOW() - INTERVAL '10 seconds'
        RETURNING command_id, device_id`,
-    )) as Array<{ command_id: string; device_id: string }>;
+    );
+    const rows = extractReturningRows<{ command_id: string; device_id: string }>(raw);
 
     if (rows.length > 0) {
       this.logger.warn(`Marked ${rows.length} unacknowledged command(s) as TIMEOUT`);
