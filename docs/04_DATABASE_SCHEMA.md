@@ -174,6 +174,19 @@ erDiagram
 
 - **Partial Unique Index:** `CREATE UNIQUE INDEX uq_one_pending_cmd_per_device ON device_commands (device_id) WHERE status = 'PENDING';` (prevents command stacking).
 
+### 8) `refresh_tokens` (Rotating HttpOnly Cookie Sessions)
+
+| Column       | Type                                  | Constraints                                       | Description                                          |
+| :----------- | :------------------------------------ | :------------------------------------------------ | :--------------------------------------------------- |
+| `token_id`   | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                              | Refresh token record ID                              |
+| `user_id`    | `BIGINT`                              | `NOT NULL, FK → users(user_id) ON DELETE CASCADE` | Session owner                                        |
+| `token_hash` | `CHAR(64)`                            | `UNIQUE, NOT NULL`                                | `SHA-256` hash of random opaque refresh token        |
+| `expires_at` | `TIMESTAMPTZ`                         | `NOT NULL`                                        | Expiration timestamp (default 7 days)                |
+| `revoked_at` | `TIMESTAMPTZ`                         | `NULL`                                            | Set on rotation, logout, password change, or lockout |
+| `created_at` | `TIMESTAMPTZ`                         | `NOT NULL, DEFAULT NOW()`                         | Creation timestamp                                   |
+
+- **Indexes:** `idx_refresh_tokens_user (user_id)`, `idx_refresh_tokens_expires (expires_at)` (auto-cleaned daily at 3:00 AM).
+
 ---
 
 ## 3. Optional `P2` Table (`ESP32-CAM` Phase 5)

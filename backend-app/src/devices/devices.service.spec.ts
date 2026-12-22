@@ -129,4 +129,100 @@ describe('DevicesService', () => {
       { qos: 1, retain: true },
     );
   });
+
+  it('updates device_name and zone_code without changing device_type', async () => {
+    const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    const devicesRepo = {
+      findOneBy: vi.fn().mockResolvedValue({
+        deviceId: 'dk-01',
+        deviceType: DeviceType.CONTROLLER,
+        deviceName: 'Old Name',
+        zoneCode: 'zone-01',
+        status: DeviceStatus.ONLINE,
+        lastSeenAt: null,
+        createdAt,
+      }),
+      update: vi.fn().mockResolvedValue({ affected: 1 }),
+    };
+
+    const service = new DevicesService(
+      {} as DataSource,
+      devicesRepo as unknown as Repository<Device>,
+      {} as Repository<DeviceConfig>,
+      {} as Repository<Incident>,
+      {} as MqttService,
+      {} as NotificationsService,
+    );
+
+    const updated = await service.updateDevice('dk-01', {
+      device_name: '  Phòng Lab Tầng 2  ',
+      zone_code: '  zone-02  ',
+    });
+
+    expect(devicesRepo.update).toHaveBeenCalledWith(
+      { deviceId: 'dk-01' },
+      { deviceName: 'Phòng Lab Tầng 2', zoneCode: 'zone-02' },
+    );
+    expect(updated.device_name).toBe('Phòng Lab Tầng 2');
+    expect(updated.zone_code).toBe('zone-02');
+    expect(updated.device_type).toBe(DeviceType.CONTROLLER);
+  });
+
+  it('lists paginated devices with search, device_type, and status filters', async () => {
+    const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    const qb = {
+      andWhere: vi.fn().mockReturnThis(),
+      orderBy: vi.fn().mockReturnThis(),
+      skip: vi.fn().mockReturnThis(),
+      take: vi.fn().mockReturnThis(),
+      getManyAndCount: vi.fn().mockResolvedValue([
+        [
+          {
+            deviceId: 'dk-02',
+            deviceType: DeviceType.CONTROLLER,
+            deviceName: 'Khu B',
+            zoneCode: 'zone-02',
+            status: DeviceStatus.ONLINE,
+            lastSeenAt: null,
+            createdAt,
+          },
+        ],
+        11,
+      ]),
+    };
+
+    const service = new DevicesService(
+      {} as DataSource,
+      { createQueryBuilder: vi.fn().mockReturnValue(qb) } as unknown as Repository<Device>,
+      {} as Repository<DeviceConfig>,
+      {} as Repository<Incident>,
+      {} as MqttService,
+      {} as NotificationsService,
+    );
+
+    const res = await service.listDevices({
+      search: ' dk ',
+      device_type: DeviceType.CONTROLLER,
+      status: DeviceStatus.ONLINE,
+      page: 2,
+      page_size: 10,
+    });
+
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      '(d.deviceId ILIKE :q OR d.deviceName ILIKE :q OR d.zoneCode ILIKE :q)',
+      { q: '%dk%' },
+    );
+    expect(qb.andWhere).toHaveBeenCalledWith('d.deviceType = :deviceType', {
+      deviceType: DeviceType.CONTROLLER,
+    });
+    expect(qb.andWhere).toHaveBeenCalledWith('d.status = :status', {
+      status: DeviceStatus.ONLINE,
+    });
+    expect(qb.skip).toHaveBeenCalledWith(10);
+    expect(qb.take).toHaveBeenCalledWith(10);
+    expect(res.total).toBe(11);
+    expect(res.page).toBe(2);
+    expect(res.page_size).toBe(10);
+    expect(res.items[0].device_id).toBe('dk-02');
+  });
 });

@@ -100,15 +100,15 @@ Follow a high-contrast, crisp technical editorial aesthetic (inspired by `awards
    - **Urgent Open-Incident Banner:** Full-width high-contrast banner at the top whenever `open_incidents.length > 0` (`#F63115` for `FIRE`, `#fcad03` for `GAS_LEAK`), showing device name, peak readings, and a button jumping directly to `/incidents/{incident_id}`.
    - **Device Overview Grid (`grid-border` cells):**
      - **Status Strip:** `ONLINE` / `OFFLINE` pill, `system_state` badge (`NORMAL` / `WARNING` / `ALARM_GAS` / `ALARM_FIRE`), `last_seen_at`, and explicit warning badges for `stale` (`Dữ liệu cũ > 15s`), `mq_warmup` (`Đang làm nóng cảm biến khí`), and `pump_limit` (`Đã ngắt bảo vệ bơm 60s`).
-     - **3 Sensor Metric Cells:** **LỬA (Flame)**, **KHÓI (Smoke MQ-2)**, **GAS (MQ-6)** showing normalized `0–4095` values with a clean horizontal progress bar colored by level.
+     - **4 Sensor Metric Cells:** **LỬA (Flame)** and **GAS (MQ-6)** showing normalized `0–4095` values with a horizontal progress bar colored by level, plus **NHIỆT ĐỘ (°C)** and **ĐỘ ẨM (%)** from DHT11 (informational only).
      - **2 Hardware Actuator Cells (Strict No-Optimistic-UI):** **MÁY BƠM (`ON`/`OFF`/`UNKNOWN`)** and **CÒI BÁO ĐỘNG (`ON`/`OFF`)** driven strictly by `latest_reading`. _(Phase 4 adds the timed `PUMP_ON` 1–60s, `PUMP_OFF`, and `SILENCE_ALARM` controls directly below in a separate Command Status panel.)_
    - **Mini Live Chart:** Compact Recharts multi-line preview of the selected device's last 60 readings.
 3. **`ChartsPage` (`/charts`):**
    - Device selector + range/limit selector (`60`, `120`, `300`, `500` points or `from`/`to` timestamps) calling `GET /api/devices/:id/readings`.
-   - Recharts `ResponsiveContainer` + `LineChart` plotting Flame (`#F63115`), Smoke (`#000000`), and Gas (`#fcad03`) over `recorded_at`.
+   - Recharts `ResponsiveContainer` + `LineChart` plotting Flame (`#F63115`) and Gas (`#fcad03`) over `recorded_at`, plus a separate ambient `AmbientChart` for DHT11 temperature & humidity.
 4. **`IncidentsPage` (`/incidents`) & `IncidentDetailPage` (`/incidents/:id`):**
    - Filter bar (`status`: All / `OPEN` / `CLOSED`; `incident_type`: All / `FIRE` / `GAS_LEAK`), crisp bordered table, pagination (`page`, `page_size`).
-   - Detail page `/incidents/:id` (FCM deep-link destination): incident summary cards (`incident_type`, `severity`, `status`, `peak_flame`, `peak_smoke`, `peak_gas`, `pump_activated`, `started_at`, `closed_at`) + table of related `commands`.
+   - Detail page `/incidents/:id` (FCM deep-link destination): incident summary cards (`incident_type`, `severity`, `status`, `peak_flame`, `peak_gas`, `pump_activated`, `started_at`, `closed_at`) + table of related `commands`.
 
 ---
 
@@ -131,7 +131,7 @@ frontend-app/
     │   ├── Sidebar.tsx               # Brand, live device list, nav links, user footer
     │   ├── PageContainer.tsx         # Editorial uppercase title/subtitle + loading/error states
     │   ├── StatusBadge.tsx           # State & warning pills (NORMAL/WARNING/ALARM_GAS/ALARM_FIRE/STALE)
-    │   └── SensorChart.tsx           # Reusable Recharts Flame/Smoke/Gas line chart
+    │   └── SensorChart.tsx           # Reusable Recharts Flame/Gas & DHT11 ambient line charts
     ├── pages/
     │   ├── LoginPage.tsx
     │   ├── DashboardPage.tsx

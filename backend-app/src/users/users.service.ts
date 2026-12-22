@@ -8,6 +8,7 @@ import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import bcrypt from 'bcryptjs';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
 import type { CreateUserDto } from './dto/create-user.dto.js';
+import type { ListUsersQueryDto } from './dto/list-users-query.dto.js';
 import type { UpdateUserDto } from './dto/update-user.dto.js';
 import { UserRole } from './enums/user-role.enum.js';
 import { User } from './user.entity.js';
@@ -19,11 +20,36 @@ export class UsersService {
     @InjectRepository(User) private readonly usersRepo: Repository<User>,
   ) {}
 
-  /** HÀM 1: Liệt kê toàn bộ tài khoản người dùng */
-  async listUsers() {
-    const users = await this.usersRepo.find({ order: { userId: 'ASC' } });
+  /** HÀM 1: Liệt kê tài khoản người dùng có lọc và phân trang */
+  async listUsers(query: ListUsersQueryDto = {}) {
+    const page = query.page ?? 1;
+    const pageSize = query.page_size ?? 15;
+
+    const qb = this.usersRepo.createQueryBuilder('u');
+    const search = query.search?.trim();
+    if (search) {
+      qb.andWhere('(u.username ILIKE :q OR u.fullName ILIKE :q)', {
+        q: `%${search}%`,
+      });
+    }
+    if (query.role) {
+      qb.andWhere('u.role = :role', { role: query.role });
+    }
+    if (query.is_active !== undefined) {
+      qb.andWhere('u.isActive = :isActive', { isActive: query.is_active });
+    }
+
+    const [users, total] = await qb
+      .orderBy('u.userId', 'ASC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getManyAndCount();
+
     return {
       items: users.map((u) => this.serializeUser(u)),
+      total,
+      page,
+      page_size: pageSize,
     };
   }
 
@@ -90,17 +116,27 @@ export class UsersService {
         (nextRole !== UserRole.ADMIN || !nextActive);
 
       if (removingAdminPower) {
-        const activeAdmins = await repo.countBy({ role: UserRole.ADMIN, isActive: true });
+        const activeAdmins = await repo.countBy({
+          role: UserRole.ADMIN,
+          isActive: true,
+        });
         if (activeAdmins <= 1) {
           throw new ConflictException({
             code: 'LAST_ADMIN_PROTECTED',
-            message: 'Cannot demote or deactivate the last active ADMIN account',
+            message:
+              'Cannot demote or deactivate the last active ADMIN account',
           });
         }
       }
 
       if (Object.keys(updates).length > 0) {
         await repo.update({ userId: rawUserId }, updates);
+        if (updates.isActive === false) {
+          await manager.query(
+            `UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL`,
+            [rawUserId],
+          );
+        }
       }
 
       return repo.findOneByOrFail({ userId: rawUserId });

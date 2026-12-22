@@ -6,14 +6,18 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { UserRole } from '../users/enums/user-role.enum.js';
 import { DevicesService } from './devices.service.js';
 import { CreateDeviceDto } from './dto/create-device.dto.js';
+import { ListDevicesQueryDto } from './dto/list-devices-query.dto.js';
 import { UpdateDeviceConfigDto } from './dto/update-device-config.dto.js';
+import { UpdateDeviceDto } from './dto/update-device.dto.js';
 
 @Controller('api/devices')
 export class DevicesController {
@@ -32,14 +36,20 @@ export class DevicesController {
 
   @Roles(UserRole.ADMIN)
   @Get()
-  listDevices() {
-    return this.devicesService.listDevices();
+  listDevices(@Query() query: ListDevicesQueryDto) {
+    return this.devicesService.listDevices(query);
   }
 
   @Roles(UserRole.ADMIN)
   @Post()
   createDevice(@Body() dto: CreateDeviceDto) {
     return this.devicesService.createDevice(dto);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Patch(':id')
+  updateDevice(@Param('id') deviceId: string, @Body() dto: UpdateDeviceDto) {
+    return this.devicesService.updateDevice(deviceId, dto);
   }
 
   @Roles(UserRole.ADMIN)

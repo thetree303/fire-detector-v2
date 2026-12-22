@@ -8,6 +8,7 @@ import {
   Cpu,
   LogOut,
   SlidersHorizontal,
+  Terminal,
   UserCog,
   Users,
   X,
@@ -26,6 +27,7 @@ const NAV_ITEMS = [
   { to: "/", label: "TỔNG QUAN", icon: Activity, end: true },
   { to: "/charts", label: "BIỂU ĐỒ", icon: ChartLine, end: false },
   { to: "/incidents", label: "SỰ CỐ", icon: AlertTriangle, end: false },
+  { to: "/commands", label: "LỊCH SỬ LỆNH", icon: Terminal, end: false },
 ] as const;
 
 const ADMIN_NAV_ITEMS = [

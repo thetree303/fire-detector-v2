@@ -4,6 +4,8 @@ import { Link, useParams } from "react-router-dom";
 import { fireApi, type IncidentDetailResponse } from "../api/fireApi";
 import PageContainer from "../components/PageContainer";
 import {
+  CommandStatusBadge,
+  CommandTypeBadge,
   IncidentStatusBadge,
   IncidentTypeBadge,
 } from "../components/StatusBadge";
@@ -136,6 +138,7 @@ export default function IncidentDetailPage() {
                     <th className="py-2.5 px-4 font-medium">ID</th>
                     <th className="py-2.5 px-4 font-medium">Lệnh</th>
                     <th className="py-2.5 px-4 font-medium">Thời lượng</th>
+                    <th className="py-2.5 px-4 font-medium">Người gửi</th>
                     <th className="py-2.5 px-4 font-medium">Kết quả</th>
                     <th className="py-2.5 px-4 font-medium">Lý do từ chối</th>
                     <th className="py-2.5 px-4 font-medium">Thời điểm gửi</th>
@@ -145,7 +148,7 @@ export default function IncidentDetailPage() {
                   {detail.commands.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={6}
+                        colSpan={7}
                         className="py-8 text-center text-xs uppercase text-secondary"
                       >
                         Không có lệnh điều khiển thủ công nào trong sự cố này.
@@ -157,22 +160,36 @@ export default function IncidentDetailPage() {
                         key={cmd.command_id}
                         className="border-b border-secondary-soft text-xs"
                       >
-                        <td className="py-2.5 px-4 font-medium">
+                        <td className="py-2.5 px-4 font-mono font-medium">
                           #{cmd.command_id}
                         </td>
-                        <td className="py-2.5 px-4 uppercase">
-                          {cmd.command_type}
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <CommandTypeBadge type={cmd.command_type} />
                         </td>
-                        <td className="py-2.5 px-4">
+                        <td className="py-2.5 px-4 font-mono">
                           {cmd.duration_sec ? `${cmd.duration_sec}s` : "-"}
                         </td>
-                        <td className="py-2.5 px-4 uppercase font-medium">
-                          {cmd.status}
+                        <td className="py-2.5 px-4">
+                          {cmd.issued_by_full_name || cmd.issued_by_username ? (
+                            <span>
+                              {cmd.issued_by_full_name ?? cmd.issued_by_username}
+                              {cmd.issued_by_username ? (
+                                <span className="ml-1 text-[11px] font-mono text-secondary">
+                                  @{cmd.issued_by_username}
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : (
+                            <span className="text-secondary">-</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 whitespace-nowrap">
+                          <CommandStatusBadge status={cmd.status} />
                         </td>
                         <td className="py-2.5 px-4 text-highlight">
                           {cmd.reject_reason ?? "-"}
                         </td>
-                        <td className="py-2.5 px-4 text-secondary">
+                        <td className="py-2.5 px-4 text-secondary whitespace-nowrap">
                           {new Date(cmd.issued_at).toLocaleString("vi-VN")}
                         </td>
                       </tr>

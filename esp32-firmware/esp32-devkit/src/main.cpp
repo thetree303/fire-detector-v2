@@ -445,7 +445,7 @@ bool computeSystemLedState(unsigned long now) {
     const unsigned long phase = now % 1500UL;
     return (phase < 100UL) || (phase >= 220UL && phase < 320UL);
   }
-  // 2. Đang làm nóng cảm biến khí MQ-2/MQ-6 (60s đầu): nháy đều chậm (0.5s sáng / 0.5s tắt)
+  // 2. Đang làm nóng cảm biến khí MQ-6 (60s đầu): nháy đều chậm (0.5s sáng / 0.5s tắt)
   if (mqWarmup) {
     return ((now / 500UL) % 2UL) == 0;
   }

@@ -20,8 +20,8 @@ _(Streamlined 4 Core Phases + Optional Phase 5 for IoT Course Project)_
 
 _Specs: `docs/00_OVERVIEW.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`_
 
-- [x] **Fail-Safe Boot & GPIO Setup:** Immediately drive Pump Relay (`GPIO26`), Buzzer (`GPIO27`), and Status LED (`GPIO25`) `OFF` on boot; configure `ADC1` pins (`GPIO34` flame, `GPIO35` MQ-2 smoke, `GPIO32` MQ-6 gas), physical silence button (`GPIO33`, `INPUT_PULLUP`, 50 ms debounce), and 10s Hardware Watchdog.
-- [x] **1-Second Sensor Read & `mq_warmup`:** Read 5-sample average per sensor (`4095 - raw` active-low inversion for flame); bypass MQ-2/MQ-6 thresholds during the first `60s` (`mq_warmup = true`) while monitoring flame immediately from `0s`.
+- [x] **Fail-Safe Boot & GPIO Setup:** Immediately drive Pump Relay (`GPIO26`), Buzzer (`GPIO27`), and Status LED (`GPIO25`) `OFF` on boot; configure `ADC1` pins (`GPIO34` flame, `GPIO32` MQ-6 gas), `DHT11` (`GPIO4`, ambient monitoring only), physical silence button (`GPIO33`, `INPUT_PULLUP`, 50 ms debounce), and 10s Hardware Watchdog.
+- [x] **1-Second Sensor Read & `mq_warmup`:** Read 5-sample average per hazard sensor (`4095 - raw` active-low inversion for flame); bypass MQ-6 threshold during the first `60s` (`mq_warmup = true`) while monitoring flame immediately from `0s`. Sample DHT11 every `2s`.
 - [x] **4-State Fire FSM:** Implement `NORMAL`, `WARNING` (`3s`), `ALARM_GAS` (`5s`), and `ALARM_FIRE` (`5s`) with `< 0.9 × threshold` clear hysteresis (`5s`).
 - [x] **3-Mode Pump & Buzzer Control:** Implement `PUMP_OFF`, `PUMP_AUTO` (with `pump_hold_sec = 5s` post-fire hold and `max_pump_duration_sec = 60s` cutoff `pump_limit`), `PUMP_MANUAL` (`millis()` countdown), strict pump lockout on `ALARM_GAS`, and physical silence button (mutes buzzer only, auto-unsilences on escalation).
 - [x] **Serial JSON Diagnostics (`v: 1`):** Output canonical `[EVENT]` on state transitions and `[TELEMETRY]` (5s in `NORMAL`, 1s in non-`NORMAL`, immediate on state/output change), ready to plug straight into `PubSubClient` in Phase 2.

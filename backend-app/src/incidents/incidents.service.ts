@@ -17,7 +17,8 @@ export class IncidentsService {
     const page = query.page ?? 1;
     const pageSize = query.page_size ?? 20;
 
-    const where: Partial<Pick<Incident, 'status' | 'incidentType'>> = {};
+    const where: Partial<Pick<Incident, 'status' | 'incidentType' | 'deviceId'>> = {};
+    if (query.device_id?.trim()) where.deviceId = query.device_id.trim();
     if (query.status) where.status = query.status;
     if (query.incident_type) where.incidentType = query.incident_type;
 
@@ -59,6 +60,7 @@ export class IncidentsService {
         deviceId: incident.deviceId,
         issuedAt: Between(incident.startedAt, endWindow),
       },
+      relations: { issuedByUser: true },
       order: { issuedAt: 'DESC' },
     });
 
@@ -68,6 +70,8 @@ export class IncidentsService {
         command_id: Number(cmd.commandId),
         device_id: cmd.deviceId,
         issued_by_user_id: cmd.issuedByUserId ? Number(cmd.issuedByUserId) : null,
+        issued_by_username: cmd.issuedByUser?.username ?? null,
+        issued_by_full_name: cmd.issuedByUser?.fullName ?? null,
         command_type: cmd.commandType,
         duration_sec: cmd.durationSec,
         status: cmd.status,

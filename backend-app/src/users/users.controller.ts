@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { Roles } from '../auth/decorators/roles.decorator.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
+import { ListUsersQueryDto } from './dto/list-users-query.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import { UserRole } from './enums/user-role.enum.js';
 import { UsersService } from './users.service.js';
@@ -11,8 +12,8 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get()
-  listUsers() {
-    return this.usersService.listUsers();
+  listUsers(@Query() query: ListUsersQueryDto) {
+    return this.usersService.listUsers(query);
   }
 
   @Post()

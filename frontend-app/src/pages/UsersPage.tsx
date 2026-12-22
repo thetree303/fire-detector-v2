@@ -1,4 +1,13 @@
-import { Lock, Pencil, Plus, RefreshCw, Shield, Unlock, X } from "lucide-react";
+import {
+  Lock,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Shield,
+  Unlock,
+  X,
+} from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import toast from "react-hot-toast";
 import {
@@ -9,6 +18,7 @@ import {
   type UserRole,
 } from "../api/fireApi";
 import PageContainer from "../components/PageContainer";
+import PaginationBar from "../components/PaginationBar";
 import { useAuth } from "../context/AuthContext";
 
 const USERNAME_REGEX = /^[a-zA-Z0-9_.-]{3,50}$/;
@@ -30,6 +40,14 @@ export default function UsersPage() {
   const { user: currentUser } = useAuth();
 
   const [users, setUsers] = useState<AdminUserItem[]>([]);
+  const [totalUsers, setTotalUsers] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<UserRole | "">("");
+  const [activeFilter, setActiveFilter] = useState<"" | "true" | "false">("");
+  const [reloadTick, setReloadTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,29 +70,32 @@ export default function UsersPage() {
   // Quick Toggle State
   const [togglingUserId, setTogglingUserId] = useState<number | null>(null);
 
-  const loadUsers = async () => {
-    try {
-      const res = await fireApi.listUsers();
-      setUsers(res.items);
-      setError(null);
-    } catch (err) {
-      const parsed = extractApiError(
-        err,
-        "Không thể tải danh sách người dùng.",
-      );
-      setError(parsed.message);
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Debounce từ khóa tìm kiếm 300ms trước khi gọi API
+  useEffect(() => {
+    const trimmed = searchInput.trim();
+    if (trimmed === debouncedSearch) return;
+    const timer = window.setTimeout(() => {
+      setLoading(true);
+      setDebouncedSearch(trimmed);
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, debouncedSearch]);
 
   useEffect(() => {
     let cancelled = false;
     fireApi
-      .listUsers()
+      .listUsers({
+        search: debouncedSearch || undefined,
+        role: roleFilter || undefined,
+        is_active: activeFilter === "" ? undefined : activeFilter === "true",
+        page,
+        page_size: pageSize,
+      })
       .then((res) => {
         if (cancelled) return;
         setUsers(res.items);
+        setTotalUsers(res.total);
         setError(null);
       })
       .catch((err) => {
@@ -91,7 +112,7 @@ export default function UsersPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [debouncedSearch, roleFilter, activeFilter, page, pageSize, reloadTick]);
 
   const startEditing = (target: AdminUserItem) => {
     setEditingUser(target);
@@ -138,7 +159,8 @@ export default function UsersPage() {
       setNewPassword("");
       setNewRole("OPERATOR");
       setShowCreateForm(false);
-      await loadUsers();
+      setLoading(true);
+      setReloadTick((t) => t + 1);
     } catch (err) {
       const parsed = extractApiError(
         err,
@@ -167,7 +189,8 @@ export default function UsersPage() {
       const updated = await fireApi.updateUser(editingUser.user_id, payload);
       toast.success(`Đã cập nhật tài khoản "${updated.username}".`);
       setEditingUser(null);
-      await loadUsers();
+      setLoading(true);
+      setReloadTick((t) => t + 1);
     } catch (err) {
       const parsed = extractApiError(err, "Không thể cập nhật tài khoản.");
       const msg = userErrorToVietnamese(parsed.code, parsed.message);
@@ -193,7 +216,8 @@ export default function UsersPage() {
         setEditingUser(updated);
         setEditIsActive(updated.is_active);
       }
-      await loadUsers();
+      setLoading(true);
+      setReloadTick((t) => t + 1);
     } catch (err) {
       const parsed = extractApiError(
         err,
@@ -206,10 +230,6 @@ export default function UsersPage() {
     }
   };
 
-  const activeAdminCount = users.filter(
-    (u) => u.role === "ADMIN" && u.is_active,
-  ).length;
-
   return (
     <PageContainer
       title="QUẢN LÝ NGƯỜI DÙNG"
@@ -220,7 +240,7 @@ export default function UsersPage() {
             type="button"
             onClick={() => {
               setLoading(true);
-              void loadUsers();
+              setReloadTick((t) => t + 1);
             }}
             className="inline-flex items-center gap-1.5 px-3 py-2 border border-secondary-soft text-xs uppercase hover:border-black transition-colors cursor-pointer"
           >
@@ -248,28 +268,6 @@ export default function UsersPage() {
       }
     >
       <div className="space-y-6">
-        {/* Summary Strip */}
-        <div className="border-t border-l border-secondary-soft grid grid-cols-1 sm:grid-cols-3">
-          <div className="p-4 grid-border">
-            <div className="text-[11px] uppercase text-secondary">
-              Tổng tài khoản
-            </div>
-            <div className="text-2xl font-medium mt-1">{users.length}</div>
-          </div>
-          <div className="p-4 grid-border">
-            <div className="text-[11px] uppercase text-secondary">
-              ADMIN đang hoạt động
-            </div>
-            <div className="text-2xl font-medium mt-1">{activeAdminCount}</div>
-          </div>
-          <div className="p-4 grid-border">
-            <div className="text-[11px] uppercase text-secondary">OPERATOR</div>
-            <div className="text-2xl font-medium mt-1">
-              {users.filter((u) => u.role === "OPERATOR").length}
-            </div>
-          </div>
-        </div>
-
         {/* Create User Form */}
         {showCreateForm && (
           <form
@@ -452,130 +450,198 @@ export default function UsersPage() {
           </div>
         )}
 
-        {/* Users Table */}
-        <div className="border border-secondary-soft overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-secondary-soft bg-secondary-soft/20 text-[11px] uppercase text-secondary">
-                <th className="py-2.5 px-4 font-medium">ID</th>
-                <th className="py-2.5 px-4 font-medium">Tên đăng nhập</th>
-                <th className="py-2.5 px-4 font-medium">Họ và tên</th>
-                <th className="py-2.5 px-4 font-medium">Vai trò</th>
-                <th className="py-2.5 px-4 font-medium">Trạng thái</th>
-                <th className="py-2.5 px-4 font-medium">Ngày tạo</th>
-                <th className="py-2.5 px-4 font-medium text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && users.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="py-10 text-center text-xs uppercase text-secondary"
-                  >
-                    Đang tải danh sách người dùng...
-                  </td>
-                </tr>
-              ) : users.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={7}
-                    className="py-10 text-center text-xs uppercase text-secondary"
-                  >
-                    Chưa có tài khoản nào.
-                  </td>
-                </tr>
-              ) : (
-                users.map((u) => {
-                  const isSelf = currentUser?.user_id === u.user_id;
-                  const isToggling = togglingUserId === u.user_id;
-                  const isEditing = editingUser?.user_id === u.user_id;
+        {/* Users Filter Bar & Table */}
+        <div>
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-3">
+            <h2 className="text-sm font-medium uppercase tracking-wide">
+              Danh sách người dùng ({totalUsers})
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-secondary absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  placeholder="Tìm username, họ tên..."
+                  className="border border-secondary pl-8 pr-3 py-1.5 text-xs bg-white text-black focus:outline-none focus:border-black w-52"
+                />
+              </div>
 
-                  return (
-                    <tr
-                      key={u.user_id}
-                      className={`border-b border-secondary-soft text-xs ${
-                        isEditing ? "bg-secondary-soft/20" : "bg-white"
-                      }`}
+              <select
+                value={roleFilter}
+                onChange={(e) => {
+                  setLoading(true);
+                  setRoleFilter(e.target.value as UserRole | "");
+                  setPage(1);
+                }}
+                className="border border-secondary px-3 py-1.5 text-xs uppercase bg-white text-black"
+              >
+                <option value="">Tất cả vai trò</option>
+                <option value="ADMIN">ADMIN</option>
+                <option value="OPERATOR">OPERATOR</option>
+              </select>
+
+              <select
+                value={activeFilter}
+                onChange={(e) => {
+                  setLoading(true);
+                  setActiveFilter(e.target.value as "" | "true" | "false");
+                  setPage(1);
+                }}
+                className="border border-secondary px-3 py-1.5 text-xs uppercase bg-white text-black"
+              >
+                <option value="">Tất cả trạng thái</option>
+                <option value="true">Hoạt động</option>
+                <option value="false">Đã khóa</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="border border-secondary-soft overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-secondary-soft bg-secondary-soft/20 text-[11px] uppercase text-secondary">
+                  <th className="py-2.5 px-4 font-medium">ID</th>
+                  <th className="py-2.5 px-4 font-medium">Tên đăng nhập</th>
+                  <th className="py-2.5 px-4 font-medium">Họ và tên</th>
+                  <th className="py-2.5 px-4 font-medium">Vai trò</th>
+                  <th className="py-2.5 px-4 font-medium">Trạng thái</th>
+                  <th className="py-2.5 px-4 font-medium">Ngày tạo</th>
+                  <th className="py-2.5 px-4 font-medium text-right">
+                    Thao tác
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {loading && users.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="py-10 text-center text-xs uppercase text-secondary"
                     >
-                      <td className="py-3 px-4 font-mono text-secondary">
-                        #{u.user_id}
-                      </td>
-                      <td className="py-3 px-4 font-mono font-medium">
-                        {u.username}{" "}
-                        {isSelf && (
-                          <span className="ml-1 px-1.5 py-0.5 text-[10px] uppercase bg-black text-white font-sans">
-                            Bạn
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4">{u.full_name}</td>
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] uppercase border ${
-                            u.role === "ADMIN"
-                              ? "border-black bg-black text-white font-medium"
-                              : "border-secondary text-black"
-                          }`}
-                        >
-                          {u.role === "ADMIN" && <Shield className="w-3 h-3" />}
-                          {u.role}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4">
-                        {u.is_active ? (
-                          <span className="inline-flex px-2 py-0.5 text-[11px] uppercase border border-success text-success bg-success/10">
-                            Hoạt động
-                          </span>
-                        ) : (
-                          <span className="inline-flex px-2 py-0.5 text-[11px] uppercase border border-highlight text-highlight bg-highlight/10">
-                            Đã khóa
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-secondary">
-                        {new Date(u.created_at).toLocaleDateString("vi-VN")}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => startEditing(u)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] uppercase border border-secondary-soft text-black hover:border-black transition-colors cursor-pointer"
-                          >
-                            <Pencil className="w-3 h-3" />
-                            Sửa
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isToggling}
-                            onClick={() => void handleToggleActive(u)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] uppercase border transition-colors cursor-pointer disabled:opacity-50 ${
-                              u.is_active
-                                ? "border-secondary-soft text-highlight hover:border-highlight hover:bg-highlight/10"
-                                : "border-success text-success hover:bg-success/10"
+                      Đang tải danh sách người dùng...
+                    </td>
+                  </tr>
+                ) : users.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="py-10 text-center text-xs uppercase text-secondary"
+                    >
+                      Chưa có tài khoản nào.
+                    </td>
+                  </tr>
+                ) : (
+                  users.map((u) => {
+                    const isSelf = currentUser?.user_id === u.user_id;
+                    const isToggling = togglingUserId === u.user_id;
+                    const isEditing = editingUser?.user_id === u.user_id;
+
+                    return (
+                      <tr
+                        key={u.user_id}
+                        className={`border-b border-secondary-soft text-xs ${
+                          isEditing ? "bg-secondary-soft/20" : "bg-white"
+                        }`}
+                      >
+                        <td className="py-3 px-4 font-mono text-secondary">
+                          #{u.user_id}
+                        </td>
+                        <td className="py-3 px-4 font-mono font-medium">
+                          {u.username}{" "}
+                          {isSelf && (
+                            <span className="ml-1 px-1.5 py-0.5 text-[10px] uppercase bg-black text-white font-sans">
+                              Bạn
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">{u.full_name}</td>
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] uppercase border ${
+                              u.role === "ADMIN"
+                                ? "border-black bg-black text-white font-medium"
+                                : "border-secondary text-black"
                             }`}
                           >
-                            {u.is_active ? (
-                              <>
-                                <Lock className="w-3 h-3" />
-                                {isToggling ? "..." : "Khóa"}
-                              </>
-                            ) : (
-                              <>
-                                <Unlock className="w-3 h-3" />
-                                {isToggling ? "..." : "Mở khóa"}
-                              </>
+                            {u.role === "ADMIN" && (
+                              <Shield className="w-3 h-3" />
                             )}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+                            {u.role}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4  whitespace-nowrap">
+                          {u.is_active ? (
+                            <span className="inline-flex px-2 py-0.5 text-[11px] uppercase border border-success text-success bg-success/10">
+                              Hoạt động
+                            </span>
+                          ) : (
+                            <span className="inline-flex px-2 py-0.5 text-[11px] uppercase border border-highlight text-highlight bg-highlight/10">
+                              Đã khóa
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-secondary">
+                          {new Date(u.created_at).toLocaleDateString("vi-VN")}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => startEditing(u)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] uppercase border border-secondary-soft text-black hover:border-black transition-colors cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" />
+                              Sửa
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isToggling}
+                              onClick={() => void handleToggleActive(u)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] uppercase border transition-colors cursor-pointer disabled:opacity-50 ${
+                                u.is_active
+                                  ? "border-secondary-soft text-highlight hover:border-highlight hover:bg-highlight/10"
+                                  : "border-success text-success hover:bg-success/10"
+                              }`}
+                            >
+                              {u.is_active ? (
+                                <>
+                                  <Lock className="w-3 h-3" />
+                                  {isToggling ? "..." : "Khóa"}
+                                </>
+                              ) : (
+                                <>
+                                  <Unlock className="w-3 h-3" />
+                                  {isToggling ? "..." : "Mở khóa"}
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <PaginationBar
+            page={page}
+            pageSize={pageSize}
+            total={totalUsers}
+            loading={loading}
+            onPageChange={(nextPage) => {
+              setLoading(true);
+              setPage(nextPage);
+            }}
+            onPageSizeChange={(nextSize) => {
+              setLoading(true);
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+          />
         </div>
       </div>
     </PageContainer>

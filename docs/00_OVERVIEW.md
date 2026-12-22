@@ -30,7 +30,7 @@ _(Note: Do **NOT** read or modify files in `docs/original`.)_
 
 Build an IoT course project prototype for automated fire/gas detection, local alerting, and water-pump suppression:
 
-- Detect anomalies in **flame, smoke (MQ-2), and combustible gas (MQ-6)** directly on an `ESP32-DevKit` microcontroller.
+- Detect anomalies in **flame and combustible gas (MQ-6)** directly on an `ESP32-DevKit` microcontroller, and monitor ambient **temperature & humidity (DHT11)** (informational only, never triggers alarms).
 - Autonomously drive **local buzzer and status LED** upon confirmed hazard; **automatically activate the water pump on confirmed fire (`ALARM_FIRE`)** and **strictly lock out the water pump on gas leaks (`ALARM_GAS`)** even when WiFi/Backend is completely offline.
 - Stream live telemetry and state transitions over MQTT to a **NestJS + PostgreSQL** backend and dispatch **FCM HTTP v1 Web Push notifications**.
 - Provide an installable **React PWA** (desktop & mobile) to receive push alerts, view live status/charts/incident history, and issue safety-validated remote pump/silence commands without Optimistic UI.
@@ -61,7 +61,7 @@ Build an IoT course project prototype for automated fire/gas detection, local al
 
 | ID        | Requirement Description                                                                                                                | Components                  | Priority |
 | :-------- | :------------------------------------------------------------------------------------------------------------------------------------- | :-------------------------- | :------: |
-| **FR-01** | Read flame, smoke, and gas sensors every 1s with 5-sample averaging and 60s `mq_warmup` after boot                                     | ESP32-DevKit                |  **P0**  |
+| **FR-01** | Read flame and gas sensors every 1s with 5-sample averaging and 60s `mq_warmup` after boot; sample DHT11 every 2s for ambient monitoring | ESP32-DevKit                |  **P0**  |
 | **FR-02** | Confirm fire/gas hazards over consecutive cycles (`N` seconds); drive local buzzer and status LED                                      | ESP32-DevKit                |  **P0**  |
 | **FR-03** | Automatically control water pump on `ALARM_FIRE` (post-fire hold + max runtime cutoff); strictly inhibit pump on `ALARM_GAS`           | ESP32-DevKit                |  **P0**  |
 | **FR-04** | Publish live `telemetry`, state-transition `event`, and retained `status` (with LWT) over MQTT                                         | ESP32-DevKit + Mosquitto    |  **P0**  |
@@ -89,7 +89,7 @@ Build an IoT course project prototype for automated fire/gas detection, local al
 ```mermaid
 flowchart LR
     subgraph EDGE ["Edge Layer (2.4 GHz LAN)"]
-        SEN["Flame, MQ-2 Smoke, MQ-6 Gas + Silence Button"] --> DK["ESP32-DevKit (1-file Local Safety Controller)"]
+        SEN["Flame, MQ-6 Gas, DHT11 + Silence Button"] --> DK["ESP32-DevKit (1-file Local Safety Controller)"]
         DK --> ACT["Pump Relay, Buzzer, Status LED"]
         DK -.->|"UART START/STOP (P2)"| CAM["ESP32-CAM (Optional P2)"]
     end

@@ -17,6 +17,7 @@ import { MqttService } from '../mqtt/mqtt.service.js';
 import { DeviceCommand } from './device-command.entity.js';
 import { Device } from './device.entity.js';
 import type { IssueCommandDto } from './dto/issue-command.dto.js';
+import type { ListCommandsQueryDto } from './dto/list-commands-query.dto.js';
 import { CommandStatus, CommandType } from './enums/command.enum.js';
 import { DeviceStatus } from './enums/device-status.enum.js';
 import { DeviceType } from './enums/device-type.enum.js';
@@ -123,7 +124,64 @@ export class CommandsService {
     };
   }
 
-  /** HÀM 2: Tra cứu trạng thái lệnh (PENDING / EXECUTED / REJECTED / TIMEOUT) để PWA poll */
+  private serializeCommand(cmd: DeviceCommand) {
+    return {
+      command_id: Number(cmd.commandId),
+      device_id: cmd.deviceId,
+      issued_by_user_id: cmd.issuedByUserId ? Number(cmd.issuedByUserId) : null,
+      issued_by_username: cmd.issuedByUser?.username ?? null,
+      issued_by_full_name: cmd.issuedByUser?.fullName ?? null,
+      command_type: cmd.commandType,
+      duration_sec: cmd.durationSec,
+      status: cmd.status,
+      reject_reason: cmd.rejectReason,
+      issued_at: cmd.issuedAt.toISOString(),
+      acked_at: cmd.ackedAt ? cmd.ackedAt.toISOString() : null,
+    };
+  }
+
+  /** HÀM 2: Liệt kê lịch sử lệnh điều khiển có lọc và phân trang (ADMIN & OPERATOR dùng chung) */
+  async listCommands(query: ListCommandsQueryDto = {}) {
+    const page = query.page ?? 1;
+    const pageSize = query.page_size ?? 20;
+
+    const qb = this.commandsRepo
+      .createQueryBuilder('c')
+      .leftJoinAndSelect('c.issuedByUser', 'u');
+
+    const deviceId = query.device_id?.trim();
+    if (deviceId) {
+      qb.andWhere('c.deviceId = :deviceId', { deviceId });
+    }
+    if (query.command_type) {
+      qb.andWhere('c.commandType = :commandType', { commandType: query.command_type });
+    }
+    if (query.status) {
+      qb.andWhere('c.status = :status', { status: query.status });
+    }
+    if (query.from) {
+      qb.andWhere('c.issuedAt >= :from', { from: new Date(query.from) });
+    }
+    if (query.to) {
+      qb.andWhere('c.issuedAt <= :to', { to: new Date(query.to) });
+    }
+
+    const [items, total] = await qb
+      .orderBy('c.issuedAt', 'DESC')
+      .addOrderBy('c.commandId', 'DESC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getManyAndCount();
+
+    return {
+      items: items.map((cmd) => this.serializeCommand(cmd)),
+      total,
+      page,
+      page_size: pageSize,
+    };
+  }
+
+  /** HÀM 3: Tra cứu trạng thái lệnh (PENDING / EXECUTED / REJECTED / TIMEOUT) để PWA poll */
   async getCommand(rawId: string) {
     if (!/^\d+$/.test(rawId)) {
       throw new BadRequestException({
@@ -132,7 +190,10 @@ export class CommandsService {
       });
     }
 
-    const cmd = await this.commandsRepo.findOneBy({ commandId: rawId });
+    const cmd = await this.commandsRepo.findOne({
+      where: { commandId: rawId },
+      relations: { issuedByUser: true },
+    });
     if (!cmd) {
       throw new NotFoundException({
         code: 'COMMAND_NOT_FOUND',
@@ -140,17 +201,7 @@ export class CommandsService {
       });
     }
 
-    return {
-      command_id: Number(cmd.commandId),
-      device_id: cmd.deviceId,
-      issued_by_user_id: cmd.issuedByUserId ? Number(cmd.issuedByUserId) : null,
-      command_type: cmd.commandType,
-      duration_sec: cmd.durationSec,
-      status: cmd.status,
-      reject_reason: cmd.rejectReason,
-      issued_at: cmd.issuedAt.toISOString(),
-      acked_at: cmd.ackedAt ? cmd.ackedAt.toISOString() : null,
-    };
+    return this.serializeCommand(cmd);
   }
 
   /** JOB ĐỊNH KỲ (mỗi 2 giây): Đánh dấu TIMEOUT cho lệnh PENDING quá 10 giây không có phản hồi ACK */

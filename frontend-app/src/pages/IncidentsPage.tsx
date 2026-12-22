@@ -1,32 +1,43 @@
-import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { RefreshCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   fireApi,
   type IncidentItem,
   type IncidentStatus,
   type IncidentType,
-} from '../api/fireApi';
-import PageContainer from '../components/PageContainer';
-import { IncidentStatusBadge, IncidentTypeBadge } from '../components/StatusBadge';
+} from "../api/fireApi";
+import PageContainer from "../components/PageContainer";
+import PaginationBar from "../components/PaginationBar";
+import {
+  IncidentStatusBadge,
+  IncidentTypeBadge,
+} from "../components/StatusBadge";
+import { useStatus } from "../context/StatusContext";
 
 export default function IncidentsPage() {
   const navigate = useNavigate();
+  const { status } = useStatus();
+  const controllers = (status?.devices ?? []).filter(
+    (d) => d.device_type === "CONTROLLER",
+  );
+
   const [items, setItems] = useState<IncidentItem[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<IncidentStatus | ''>('');
-  const [typeFilter, setTypeFilter] = useState<IncidentType | ''>('');
+  const [pageSize, setPageSize] = useState(15);
+  const [deviceFilter, setDeviceFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<IncidentStatus | "">("");
+  const [typeFilter, setTypeFilter] = useState<IncidentType | "">("");
   const [reloadTick, setReloadTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const pageSize = 15;
 
   useEffect(() => {
     let cancelled = false;
     fireApi
       .getIncidents({
+        device_id: deviceFilter || undefined,
         status: statusFilter || undefined,
         incident_type: typeFilter || undefined,
         page,
@@ -39,7 +50,7 @@ export default function IncidentsPage() {
         setError(null);
       })
       .catch(() => {
-        if (!cancelled) setError('Không thể tải danh sách sự cố.');
+        if (!cancelled) setError("Không thể tải danh sách sự cố.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -48,9 +59,7 @@ export default function IncidentsPage() {
     return () => {
       cancelled = true;
     };
-  }, [statusFilter, typeFilter, page, reloadTick]);
-
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  }, [deviceFilter, statusFilter, typeFilter, page, pageSize, reloadTick]);
 
   return (
     <PageContainer
@@ -59,10 +68,27 @@ export default function IncidentsPage() {
       actions={
         <>
           <select
+            value={deviceFilter}
+            onChange={(e) => {
+              setLoading(true);
+              setDeviceFilter(e.target.value);
+              setPage(1);
+            }}
+            className="border border-secondary px-3 py-1.5 text-xs uppercase bg-white text-black"
+          >
+            <option value="">Tất cả thiết bị</option>
+            {controllers.map((d) => (
+              <option key={d.device_id} value={d.device_id}>
+                {d.device_id} - {d.device_name}
+              </option>
+            ))}
+          </select>
+
+          <select
             value={statusFilter}
             onChange={(e) => {
               setLoading(true);
-              setStatusFilter(e.target.value as IncidentStatus | '');
+              setStatusFilter(e.target.value as IncidentStatus | "");
               setPage(1);
             }}
             className="border border-secondary px-3 py-1.5 text-xs uppercase bg-white text-black"
@@ -76,7 +102,7 @@ export default function IncidentsPage() {
             value={typeFilter}
             onChange={(e) => {
               setLoading(true);
-              setTypeFilter(e.target.value as IncidentType | '');
+              setTypeFilter(e.target.value as IncidentType | "");
               setPage(1);
             }}
             className="border border-secondary px-3 py-1.5 text-xs uppercase bg-white text-black"
@@ -94,7 +120,9 @@ export default function IncidentsPage() {
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-black text-xs uppercase hover:bg-black hover:text-white transition-colors cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+            />
             Tải lại
           </button>
         </>
@@ -114,7 +142,10 @@ export default function IncidentsPage() {
               <th className="py-3 px-4 font-medium">Thiết bị</th>
               <th className="py-3 px-4 font-medium">Loại</th>
               <th className="py-3 px-4 font-medium">Trạng thái</th>
-              <th className="py-3 px-4 font-medium">Đỉnh (Lửa / Gas)</th>
+              <th className="py-3 px-4 font-medium">
+                Đỉnh <br />
+                (Lửa / Gas)
+              </th>
               <th className="py-3 px-4 font-medium">Bơm</th>
               <th className="py-3 px-4 font-medium">Bắt đầu</th>
             </tr>
@@ -122,13 +153,19 @@ export default function IncidentsPage() {
           <tbody>
             {loading && items.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-10 text-center text-xs uppercase text-secondary">
+                <td
+                  colSpan={7}
+                  className="py-10 text-center text-xs uppercase text-secondary"
+                >
                   Đang tải danh sách sự cố...
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={7} className="py-10 text-center text-xs uppercase text-secondary">
+                <td
+                  colSpan={7}
+                  className="py-10 text-center text-xs uppercase text-secondary"
+                >
                   Chưa có sự cố nào phù hợp bộ lọc.
                 </td>
               </tr>
@@ -139,15 +176,22 @@ export default function IncidentsPage() {
                   onClick={() => navigate(`/incidents/${inc.incident_id}`)}
                   className="border-b border-secondary-soft hover:bg-secondary-soft/25 cursor-pointer text-xs transition-colors"
                 >
-                  <td className="py-3 px-4 font-semibold">#{inc.incident_id}</td>
-                  <td className="py-3 px-4 uppercase">{inc.device_id}</td>
-                  <td className="py-3 px-4">
+                  <td className="py-3 px-4 font-semibold whitespace-nowrap">
+                    #{inc.incident_id}
+                  </td>
+                  <td className="py-3 px-4 uppercase whitespace-nowrap">
+                    {inc.device_id}
+                  </td>
+                  <td className="py-3 px-4 whitespace-nowrap">
                     <IncidentTypeBadge type={inc.incident_type} />
                   </td>
-                  <td className="py-3 px-4">
-                    <IncidentStatusBadge status={inc.status} severity={inc.severity} />
+                  <td className="py-3 px-4 whitespace-nowrap">
+                    <IncidentStatusBadge
+                      status={inc.status}
+                      severity={inc.severity}
+                    />
                   </td>
-                  <td className="py-3 px-4 font-mono">
+                  <td className="py-3 px-4 font-mono whitespace-nowrap">
                     {inc.peak_flame} / {inc.peak_gas}
                   </td>
                   <td className="py-3 px-4 uppercase">
@@ -158,7 +202,7 @@ export default function IncidentsPage() {
                     )}
                   </td>
                   <td className="py-3 px-4 text-secondary">
-                    {new Date(inc.started_at).toLocaleString('vi-VN')}
+                    {new Date(inc.started_at).toLocaleString("vi-VN")}
                   </td>
                 </tr>
               ))
@@ -167,37 +211,21 @@ export default function IncidentsPage() {
         </table>
       </div>
 
-      {totalPages > 1 && (
-        <div className="mt-4 flex items-center justify-between text-xs uppercase text-secondary">
-          <span>
-            Trang {page} / {totalPages}
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={page <= 1}
-              onClick={() => {
-                setLoading(true);
-                setPage((p) => Math.max(1, p - 1));
-              }}
-              className="p-1.5 border border-secondary-soft hover:border-black disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronLeft className="w-4 h-4 text-black" />
-            </button>
-            <button
-              type="button"
-              disabled={page >= totalPages}
-              onClick={() => {
-                setLoading(true);
-                setPage((p) => Math.min(totalPages, p + 1));
-              }}
-              className="p-1.5 border border-secondary-soft hover:border-black disabled:opacity-40 cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4 text-black" />
-            </button>
-          </div>
-        </div>
-      )}
+      <PaginationBar
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        loading={loading}
+        onPageChange={(nextPage) => {
+          setLoading(true);
+          setPage(nextPage);
+        }}
+        onPageSizeChange={(nextSize) => {
+          setLoading(true);
+          setPageSize(nextSize);
+          setPage(1);
+        }}
+      />
     </PageContainer>
   );
 }

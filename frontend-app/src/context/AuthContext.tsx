@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { AUTH_TOKEN_KEY, FCM_TOKEN_KEY } from '../api/axiosClient';
-import { fireApi, type UserProfile } from '../api/fireApi';
+import { FCM_TOKEN_KEY, setAccessToken } from '../api/axiosClient';
+import { fireApi, type LoginResponse, type UserProfile } from '../api/fireApi';
 import { getBrowserLabel, isFirebaseConfigured, requestFcmToken } from '../utils/firebase';
 
 export type PushState = 'unconfigured' | 'idle' | 'active' | 'denied';
@@ -17,9 +17,20 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+// Single-flight module-level promise: tránh React StrictMode gọi /api/auth/refresh 2 lần liên tiếp khi F5 trên dev
+let bootstrapRefreshPromise: Promise<LoginResponse> | null = null;
+function getBootstrapRefresh(): Promise<LoginResponse> {
+  if (!bootstrapRefreshPromise) {
+    bootstrapRefreshPromise = fireApi.refresh().finally(() => {
+      bootstrapRefreshPromise = null;
+    });
+  }
+  return bootstrapRefreshPromise;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
-  const [isLoading, setIsLoading] = useState(() => Boolean(localStorage.getItem(AUTH_TOKEN_KEY)));
+  const [isLoading, setIsLoading] = useState(true);
   const [pushState, setPushState] = useState<PushState>(() =>
     isFirebaseConfigured() ? 'idle' : 'unconfigured',
   );
@@ -46,16 +57,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Khôi phục phiên đăng nhập bằng HttpOnly Refresh Token cookie khi tải lại trang
   useEffect(() => {
-    const token = localStorage.getItem(AUTH_TOKEN_KEY);
-    if (!token) return;
-
     let cancelled = false;
-    fireApi
-      .getMe()
-      .then((profile) => {
+    getBootstrapRefresh()
+      .then((res) => {
         if (cancelled) return;
-        setUser(profile);
+        setAccessToken(res.token);
+        setUser(res.user);
         if (
           isFirebaseConfigured() &&
           typeof Notification !== 'undefined' &&
@@ -66,7 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       })
       .catch(() => {
         if (cancelled) return;
-        localStorage.removeItem(AUTH_TOKEN_KEY);
+        setAccessToken(null);
         setUser(null);
       })
       .finally(() => {
@@ -79,7 +88,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [syncFcmToken]);
 
   useEffect(() => {
-    const onUnauthorized = () => setUser(null);
+    const onUnauthorized = () => {
+      setAccessToken(null);
+      setUser(null);
+    };
     window.addEventListener('auth:unauthorized', onUnauthorized);
     return () => window.removeEventListener('auth:unauthorized', onUnauthorized);
   }, []);
@@ -87,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (username: string, password: string) => {
       const res = await fireApi.login(username, password);
-      localStorage.setItem(AUTH_TOKEN_KEY, res.token);
+      setAccessToken(res.token);
       setUser(res.user);
       void syncFcmToken();
     },
@@ -105,9 +117,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         localStorage.removeItem(FCM_TOKEN_KEY);
       }
     }
-    localStorage.removeItem(AUTH_TOKEN_KEY);
-    setUser(null);
-    setPushState(isFirebaseConfigured() ? 'idle' : 'unconfigured');
+    try {
+      await fireApi.logout();
+    } catch {
+      // Ignore network errors while clearing local session
+    } finally {
+      setAccessToken(null);
+      setUser(null);
+      setPushState(isFirebaseConfigured() ? 'idle' : 'unconfigured');
+    }
   }, []);
 
   const updateUserProfile = useCallback((profile: UserProfile) => {

@@ -5,6 +5,7 @@ import AppShell from './components/AppShell';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { StatusProvider } from './context/StatusContext';
 import ChartsPage from './pages/ChartsPage';
+import CommandsPage from './pages/CommandsPage';
 import DashboardPage from './pages/DashboardPage';
 import DevicesPage from './pages/DevicesPage';
 import IncidentDetailPage from './pages/IncidentDetailPage';
@@ -77,6 +78,14 @@ export default function App() {
               element={
                 <ProtectedRoute>
                   <IncidentDetailPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/commands"
+              element={
+                <ProtectedRoute>
+                  <CommandsPage />
                 </ProtectedRoute>
               }
             />

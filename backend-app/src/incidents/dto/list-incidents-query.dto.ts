@@ -1,8 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsEnum, IsInt, IsOptional, Max, Min } from 'class-validator';
+import { IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { IncidentStatus, IncidentType } from '../enums/incident.enum.js';
 
 export class ListIncidentsQueryDto {
+  @IsOptional()
+  @IsString()
+  @MaxLength(50)
+  device_id?: string;
+
   @IsOptional()
   @IsEnum(IncidentStatus, { message: 'status must be OPEN or CLOSED' })
   status?: IncidentStatus;

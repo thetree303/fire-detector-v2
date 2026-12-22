@@ -250,7 +250,7 @@ export default function DashboardPage() {
           </div>
 
           {/* 4-Column Sensor Grid: 2 Hazard Sensors (Flame, Gas) + 2 Ambient DHT11 (Temp, Humidity) */}
-          <div className="border-t border-l border-secondary-soft grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="border-t border-l border-secondary-soft grid grid-cols-2 lg:grid-cols-4">
             <SensorMetricCell
               label="Cảm biến lửa"
               unit="ADC"
@@ -268,7 +268,7 @@ export default function DashboardPage() {
               icon={<Gauge className="w-4 h-4 text-warning" />}
             />
 
-            <div className="p-5 grid-border bg-white flex flex-col justify-between min-h-[140px]">
+            <div className="p-5 grid-border bg-white flex flex-col justify-between">
               <div className="flex items-center justify-between text-xs uppercase tracking-wide text-secondary">
                 <span>Nhiệt độ</span>
                 <Thermometer className="w-4 h-4 text-black" />
@@ -283,7 +283,7 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="p-5 grid-border bg-white flex flex-col justify-between min-h-[140px]">
+            <div className="p-5 grid-border bg-white flex flex-col justify-between">
               <div className="flex items-center justify-between text-xs uppercase tracking-wide text-secondary">
                 <span>Độ ẩm</span>
                 <Droplet className="w-4 h-4 text-success" />
@@ -300,28 +300,24 @@ export default function DashboardPage() {
           </div>
 
           {/* 2-Column Hardware Actuators (Strict No-Optimistic-UI) */}
-          <div className="border-t border-l border-secondary-soft grid grid-cols-1 md:grid-cols-2">
+          <div className="border-t border-l border-secondary-soft grid grid-cols-2">
             <div className="p-5 grid-border bg-white flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs uppercase tracking-wide text-secondary">
-                  Trạng thái máy bơm
+                  Trạng thái bơm
                 </div>
                 <div className="mt-2 flex items-center gap-2.5">
                   {isStaleOrOffline ? (
                     <span className="text-xl font-medium uppercase text-secondary">
-                      KHÔNG XÁC ĐỊNH (
-                      {selectedDevice.status === "OFFLINE"
-                        ? "OFFLINE"
-                        : "STALE"}
-                      )
+                      OFFLINE
                     </span>
                   ) : reading.pump_on ? (
                     <span className="text-2xl font-semibold uppercase text-highlight">
-                      ĐANG BƠM (ON)
+                      ON
                     </span>
                   ) : (
                     <span className="text-2xl font-medium uppercase text-black">
-                      ĐANG TẮT (OFF)
+                      OFF
                     </span>
                   )}
                 </div>
@@ -338,12 +334,12 @@ export default function DashboardPage() {
             <div className="p-5 grid-border bg-white flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs uppercase tracking-wide text-secondary">
-                  Trạng thái còi báo
+                  Trạng thái còi
                 </div>
                 <div className="mt-2">
                   {isStaleOrOffline ? (
                     <span className="text-xl font-medium uppercase text-secondary">
-                      KHÔNG XÁC ĐỊNH
+                      OFFLINE
                     </span>
                   ) : reading.alarm_on ? (
                     <span className="text-2xl font-semibold uppercase text-highlight">

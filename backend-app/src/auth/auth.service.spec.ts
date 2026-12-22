@@ -1,35 +1,73 @@
+import { createHash } from 'node:crypto';
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
-import type { Repository } from 'typeorm';
+import type { DataSource, Repository } from 'typeorm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { UserRole } from '../users/enums/user-role.enum.js';
 import type { FcmToken } from '../users/fcm-token.entity.js';
 import type { User } from '../users/user.entity.js';
 import { AuthService } from './auth.service.js';
+import { RefreshToken } from './refresh-token.entity.js';
+
+function sha256(val: string): string {
+  return createHash('sha256').update(val).digest('hex');
+}
 
 describe('AuthService', () => {
   let service: AuthService;
   let jwtService: JwtService;
+  let configService: { get: ReturnType<typeof vi.fn> };
   let usersRepo: { findOneBy: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
   let fcmTokensRepo: { upsert: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
+  let refreshTokensRepo: {
+    findOneBy: ReturnType<typeof vi.fn>;
+    insert: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+  };
+  let dataSource: {
+    query: ReturnType<typeof vi.fn>;
+    transaction: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
+    configService = {
+      get: vi.fn((key: string, def?: string) => (key === 'JWT_REFRESH_EXPIRATION_DAYS' ? '7' : def)),
+    };
     usersRepo = { findOneBy: vi.fn(), update: vi.fn() };
     fcmTokensRepo = { upsert: vi.fn(), update: vi.fn() };
+    refreshTokensRepo = {
+      findOneBy: vi.fn(),
+      insert: vi.fn().mockResolvedValue({ identifiers: [{ tokenId: '1' }] }),
+      update: vi.fn().mockResolvedValue({ affected: 1 }),
+    };
+    const manager = {
+      getRepository: (entity: unknown) => {
+        if (entity === RefreshToken) return refreshTokensRepo;
+        return usersRepo;
+      },
+    };
+    dataSource = {
+      query: vi.fn().mockResolvedValue([[], 0]),
+      transaction: vi.fn(async (cb: (m: typeof manager) => Promise<unknown>) => cb(manager)),
+    };
     jwtService = new JwtService({
       secret: 'test-secret-for-vitest-32-characters',
-      signOptions: { expiresIn: 3600, issuer: 'fire-detector-api', audience: 'fire-detector-pwa' },
+      signOptions: { expiresIn: 900, issuer: 'fire-detector-api', audience: 'fire-detector-pwa' },
       verifyOptions: { issuer: 'fire-detector-api', audience: 'fire-detector-pwa' },
     });
     service = new AuthService(
+      configService as unknown as ConfigService,
+      dataSource as unknown as DataSource,
       usersRepo as unknown as Repository<User>,
       fcmTokensRepo as unknown as Repository<FcmToken>,
+      refreshTokensRepo as unknown as Repository<RefreshToken>,
       jwtService,
     );
   });
 
-  it('issues a valid 1h JWT with jti, iss, and aud on valid credentials', async () => {
+  it('issues a valid 15m JWT and stores SHA-256 refresh token hash on login', async () => {
     const hash = await bcrypt.hash('secret123', 4);
     usersRepo.findOneBy.mockResolvedValue({
       userId: '1',
@@ -46,7 +84,17 @@ describe('AuthService', () => {
       username: 'admin',
       full_name: 'System Administrator',
       role: UserRole.ADMIN,
+      created_at: undefined,
     });
+    expect(result.refreshToken).toBeTruthy();
+    expect(result.refreshMaxAgeMs).toBe(7 * 86_400_000);
+    expect(refreshTokensRepo.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: '1',
+        tokenHash: sha256(result.refreshToken),
+        revokedAt: null,
+      }),
+    );
 
     const decoded = await jwtService.verifyAsync<{
       sub: string;
@@ -60,6 +108,66 @@ describe('AuthService', () => {
     expect(decoded.jti).toBeTruthy();
     expect(decoded.iss).toBe('fire-detector-api');
     expect(decoded.aud).toBe('fire-detector-pwa');
+  });
+
+  it('rotates refresh token on refresh (revokes old, inserts new, issues fresh JWT)', async () => {
+    const oldRaw = 'old-raw-refresh-token';
+    refreshTokensRepo.findOneBy.mockResolvedValue({
+      tokenId: '10',
+      userId: '1',
+      tokenHash: sha256(oldRaw),
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: null,
+    });
+    usersRepo.findOneBy.mockResolvedValue({
+      userId: '1',
+      username: 'admin',
+      fullName: 'Admin',
+      role: UserRole.ADMIN,
+      isActive: true,
+    });
+
+    const result = await service.refresh(oldRaw);
+    expect(result.refreshToken).not.toBe(oldRaw);
+    expect(refreshTokensRepo.update).toHaveBeenCalledWith(
+      { tokenId: '10' },
+      expect.objectContaining({ revokedAt: expect.any(Date) }),
+    );
+    expect(refreshTokensRepo.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: '1',
+        tokenHash: sha256(result.refreshToken),
+        revokedAt: null,
+      }),
+    );
+    const decoded = await jwtService.verifyAsync<{ sub: string }>(result.token);
+    expect(decoded.sub).toBe('1');
+  });
+
+  it('detects refresh token reuse and revokes all active tokens for that user', async () => {
+    const reusedRaw = 'already-rotated-token';
+    refreshTokensRepo.findOneBy.mockResolvedValue({
+      tokenId: '11',
+      userId: '1',
+      tokenHash: sha256(reusedRaw),
+      expiresAt: new Date(Date.now() + 60_000),
+      revokedAt: new Date(Date.now() - 5_000),
+    });
+
+    await expect(service.refresh(reusedRaw)).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(refreshTokensRepo.update).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: '1' }),
+      expect.objectContaining({ revokedAt: expect.any(Date) }),
+    );
+    expect(refreshTokensRepo.insert).not.toHaveBeenCalled();
+  });
+
+  it('revokes the matching refresh token hash on logout', async () => {
+    await service.logout('raw-logout-token');
+    expect(refreshTokensRepo.update).toHaveBeenCalledWith(
+      expect.objectContaining({ tokenHash: sha256('raw-logout-token') }),
+      expect.objectContaining({ revokedAt: expect.any(Date) }),
+    );
   });
 
   it('rejects wrong password or inactive account with 401', async () => {
@@ -83,7 +191,7 @@ describe('AuthService', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
-  it('changes password only when current_password matches and differs from new_password', async () => {
+  it('changes password, revokes old refresh tokens, and issues a rotated refresh token', async () => {
     const hash = await bcrypt.hash('admin123', 4);
     usersRepo.findOneBy.mockResolvedValue({
       userId: '1',
@@ -102,13 +210,24 @@ describe('AuthService', () => {
       service.changePassword('1', { current_password: 'admin123', new_password: 'admin123' }),
     ).rejects.toBeInstanceOf(BadRequestException);
 
-    await service.changePassword('1', {
+    const rotated = await service.changePassword('1', {
       current_password: 'admin123',
       new_password: 'newSecret123',
     });
     expect(usersRepo.update).toHaveBeenCalledWith(
       { userId: '1' },
       expect.objectContaining({ passwordHash: expect.any(String) }),
+    );
+    expect(refreshTokensRepo.update).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: '1' }),
+      expect.objectContaining({ revokedAt: expect.any(Date) }),
+    );
+    expect(refreshTokensRepo.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: '1',
+        tokenHash: sha256(rotated.refreshToken),
+        revokedAt: null,
+      }),
     );
   });
 
@@ -160,5 +279,32 @@ describe('AuthService', () => {
       { userId: '1', token: 'fcm-token-abc' },
       expect.objectContaining({ isActive: false }),
     );
+  });
+
+  it('runs cleanupExpiredRefreshTokens on onApplicationBootstrap when DISABLE_TIMERS is not true', async () => {
+    dataSource.query.mockResolvedValueOnce([[{ token_id: '10' }, { token_id: '11' }], 2]);
+
+    await service.onApplicationBootstrap();
+
+    expect(dataSource.query).toHaveBeenCalledTimes(1);
+    expect(dataSource.query).toHaveBeenCalledWith(
+      expect.stringContaining('DELETE FROM refresh_tokens'),
+    );
+  });
+
+  it('skips startup refresh token cleanup when DISABLE_TIMERS=true', async () => {
+    configService.get.mockImplementation((key: string, def?: string) =>
+      key === 'DISABLE_TIMERS' ? 'true' : def,
+    );
+
+    await service.onApplicationBootstrap();
+
+    expect(dataSource.query).not.toHaveBeenCalled();
+  });
+
+  it('catches DB errors during onApplicationBootstrap without throwing', async () => {
+    dataSource.query.mockRejectedValueOnce(new Error('DB temporarily unavailable'));
+
+    await expect(service.onApplicationBootstrap()).resolves.toBeUndefined();
   });
 });

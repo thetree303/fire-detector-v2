@@ -96,9 +96,10 @@ acl_file /mosquitto/config/acl_file
 
 ### 2.3. Gia cố Backend REST API & Quản lý bí mật
 
-- **JWT chuẩn hóa (`backend-app/src/auth/`):**
-  - Ký bằng `HS256` qua `@nestjs/jwt`, thời hạn mặc định **`3600s` (1 giờ)** (`JWT_ACCESS_EXPIRATION`).
-  - Gắn và xác minh đầy đủ 4 điều kiện: chữ ký hợp lệ, còn hạn (`exp`), đúng bên phát hành (`iss = fire-detector-api`), đúng đối tượng nhận (`aud = fire-detector-pwa`), kèm định danh duy nhất `jti` (UUID v4) cho mỗi token.
+- **JWT & Refresh Token Rotation (`backend-app/src/auth/` & `frontend-app/src/api/`):**
+  - **Access Token (JWT `HS256`):** Thời hạn ngắn mặc định **`900s` (15 phút)** (`JWT_ACCESS_EXPIRATION`), ký qua `@nestjs/jwt`, xác minh đầy đủ chữ ký, `exp`, `iss = fire-detector-api`, `aud = fire-detector-pwa` và `jti` (UUID v4). Trên React PWA, Access Token **chỉ lưu trong RAM** (bỏ hẳn `localStorage` để chống XSS đánh cắp).
+  - **Refresh Token (`HttpOnly` Cookie):** Token ngẫu nhiên `48 bytes`, chỉ lưu mã băm **`SHA-256`** trong bảng `refresh_tokens`, gửi qua cookie `fd_refresh_token` (`HttpOnly`, `SameSite=Lax`, `Path=/api/auth`, `Secure` cấu hình theo `COOKIE_SECURE`, hạn mặc định `7 ngày`).
+  - **Xoay vòng & Thu hồi (Rotation & Reuse Detection):** Mỗi lần `POST /api/auth/refresh` sẽ thu hồi token cũ và cấp cặp mới; nếu phát hiện tái sử dụng token đã thu hồi thì lập tức thu hồi **toàn bộ phiên đang hoạt động** của tài khoản đó. Tự động thu hồi khi `POST /api/auth/logout`, đổi mật khẩu (cấp lại cookie mới cho phiên hiện tại), hoặc khi ADMIN khóa tài khoản (`is_active = false`).
   - Phân quyền RBAC toàn cục bằng `JwtAuthGuard` và `RolesGuard` (`401 Unauthorized` khi thiếu/sai token; `403 Forbidden` khi sai vai trò `OPERATOR` gọi API `ADMIN`).
 - **Đổi mật khẩu mặc định (`POST /api/auth/change-password`):**
   - Cho phép người dùng (đặc biệt tài khoản `admin` khởi tạo ban đầu) đổi mật khẩu an toàn: xác minh `current_password` bằng `bcrypt.compare`, yêu cầu `new_password >= 6` ký tự và khác mật khẩu cũ.

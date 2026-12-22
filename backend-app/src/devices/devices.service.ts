@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -19,7 +20,9 @@ import type { SystemState } from '../sensor-readings/enums/system-state.enum.js'
 import { DeviceConfig } from './device-config.entity.js';
 import { Device } from './device.entity.js';
 import type { CreateDeviceDto } from './dto/create-device.dto.js';
+import type { ListDevicesQueryDto } from './dto/list-devices-query.dto.js';
 import type { UpdateDeviceConfigDto } from './dto/update-device-config.dto.js';
+import type { UpdateDeviceDto } from './dto/update-device.dto.js';
 import { DeviceStatus } from './enums/device-status.enum.js';
 import { DeviceType } from './enums/device-type.enum.js';
 
@@ -196,9 +199,31 @@ export class DevicesService {
     };
   }
 
-  /** HÀM 4: Liệt kê danh sách thiết bị đã đăng ký (dành cho ADMIN) */
-  async listDevices() {
-    const devices = await this.devicesRepo.find({ order: { deviceId: 'ASC' } });
+  /** HÀM 4: Liệt kê danh sách thiết bị đã đăng ký có lọc & phân trang (dành cho ADMIN) */
+  async listDevices(query: ListDevicesQueryDto = {}) {
+    const page = query.page ?? 1;
+    const pageSize = query.page_size ?? 15;
+
+    const qb = this.devicesRepo.createQueryBuilder('d');
+    const search = query.search?.trim();
+    if (search) {
+      qb.andWhere('(d.deviceId ILIKE :q OR d.deviceName ILIKE :q OR d.zoneCode ILIKE :q)', {
+        q: `%${search}%`,
+      });
+    }
+    if (query.device_type) {
+      qb.andWhere('d.deviceType = :deviceType', { deviceType: query.device_type });
+    }
+    if (query.status) {
+      qb.andWhere('d.status = :status', { status: query.status });
+    }
+
+    const [devices, total] = await qb
+      .orderBy('d.deviceId', 'ASC')
+      .skip((page - 1) * pageSize)
+      .take(pageSize)
+      .getManyAndCount();
+
     return {
       items: devices.map((d) => ({
         device_id: d.deviceId,
@@ -209,6 +234,9 @@ export class DevicesService {
         last_seen_at: d.lastSeenAt ? d.lastSeenAt.toISOString() : null,
         created_at: d.createdAt.toISOString(),
       })),
+      total,
+      page,
+      page_size: pageSize,
     };
   }
 
@@ -272,7 +300,54 @@ export class DevicesService {
     };
   }
 
-  /** HÀM 6: Xóa thiết bị theo device_id */
+  /** HÀM 6: Cập nhật tên hiển thị và mã khu vực của thiết bị (chỉ ADMIN, không đổi device_type) */
+  async updateDevice(deviceId: string, dto: UpdateDeviceDto) {
+    const existing = await this.devicesRepo.findOneBy({ deviceId });
+    if (!existing) {
+      throw new NotFoundException({
+        code: 'DEVICE_NOT_FOUND',
+        message: `Device "${deviceId}" not found`,
+      });
+    }
+
+    const updates: Partial<Pick<Device, 'deviceName' | 'zoneCode'>> = {};
+    if (dto.device_name !== undefined) {
+      const name = dto.device_name.trim();
+      if (!name) {
+        throw new BadRequestException({
+          code: 'INVALID_INPUT',
+          message: 'device_name must not be blank',
+        });
+      }
+      updates.deviceName = name;
+    }
+    if (dto.zone_code !== undefined) {
+      const zone = dto.zone_code.trim();
+      if (!zone) {
+        throw new BadRequestException({
+          code: 'INVALID_INPUT',
+          message: 'zone_code must not be blank',
+        });
+      }
+      updates.zoneCode = zone;
+    }
+
+    if (Object.keys(updates).length > 0) {
+      await this.devicesRepo.update({ deviceId }, updates);
+    }
+
+    return {
+      device_id: existing.deviceId,
+      device_type: existing.deviceType,
+      device_name: updates.deviceName ?? existing.deviceName,
+      zone_code: updates.zoneCode ?? existing.zoneCode,
+      status: existing.status,
+      last_seen_at: existing.lastSeenAt ? existing.lastSeenAt.toISOString() : null,
+      created_at: existing.createdAt.toISOString(),
+    };
+  }
+
+  /** HÀM 7: Xóa thiết bị theo device_id */
   async deleteDevice(deviceId: string): Promise<void> {
     const result = await this.devicesRepo.delete({ deviceId });
     if (!result.affected) {

@@ -318,7 +318,7 @@ static void deliverMqtt(const char* topic, const char* payload, size_t explicitL
   g_mqtt_callback(g_mqtt_shared_topic, g_mqtt_shared_buf, (unsigned int)len);
 }
 
-static void setNormalizedSensors(int flameNorm, int /*unusedSmoke*/, int gasNorm) {
+static void setNormalizedSensors(int flameNorm, int gasNorm) {
   g_adc_in[PIN_FLAME] = 4095 - flameNorm; // Active-low IR flame module
   g_adc_in[PIN_GAS]   = gasNorm;
 }
@@ -368,7 +368,7 @@ static void resetMcu(bool online = false, bool wipeNvs = true) {
   postFireHoldSec         = 0;
   autoPumpRunSec          = 0;
   lastTelemetryMs         = 0;
-  setNormalizedSensors(100, 400, 300);
+  setNormalizedSensors(100, 300);
   setup();
 }
 
@@ -384,12 +384,12 @@ int main() {
   resetMcu(false);
   assert(!g_wm_blocking && g_wm_portal_active);
   assert(g_pin_out[PIN_PUMP] == PUMP_OFF_LEVEL && g_pin_out[PIN_BUZZER] == LOW);
-  setNormalizedSensors(100, 3500, 3500);
+  setNormalizedSensors(100, 3500);
   stepSeconds(10);
   assert(mqWarmup && systemState == STATE_NORMAL && !isPumpOn() && !isAlarmOn());
   assert(g_wm_process_calls >= 10);
 
-  setNormalizedSensors(3200, 3500, 3500);
+  setNormalizedSensors(3200, 3500);
   stepSeconds(4);
   assert(systemState == STATE_NORMAL && !isPumpOn());
   stepSeconds(1); // Đủ 5s liên tiếp -> ALARM_FIRE
@@ -399,18 +399,18 @@ int main() {
   // TC-02: Lửa thoáng qua 2 giây (< 5s) -> Không báo giả
   resetMcu(false);
   stepSeconds(60);
-  setNormalizedSensors(3500, 400, 300);
+  setNormalizedSensors(3500, 300);
   stepSeconds(2);
-  setNormalizedSensors(100, 400, 300);
+  setNormalizedSensors(100, 300);
   stepSeconds(1);
   assert(systemState == STATE_NORMAL && !isPumpOn() && !isAlarmOn());
   printf("[PASS] TC-02: Chong bao gia khi tia lua thoang qua 1-2s\n");
 
   // TC-03: Dập lửa -> CLEAR_CYCLES (5s) + giữ bơm cfgPumpHoldSec (5s) -> tắt bơm & về NORMAL
-  setNormalizedSensors(3100, 400, 300);
+  setNormalizedSensors(3100, 300);
   stepSeconds(5);
   assert(systemState == STATE_ALARM_FIRE && isPumpOn());
-  setNormalizedSensors(100, 400, 300);
+  setNormalizedSensors(100, 300);
   stepSeconds(5);
   assert(systemState == STATE_ALARM_FIRE && isPumpOn());
   stepSeconds(4);
@@ -420,7 +420,7 @@ int main() {
   printf("[PASS] TC-03: Giu bom them 5s sau khi tat lua roi tu dong tat ve NORMAL\n");
 
   // TC-04, TC-08 & nút tắt còi (nhấn giữ khi báo động KHÔNG được mở cổng WiFi)
-  setNormalizedSensors(100, 400, 2900);
+  setNormalizedSensors(100, 2900);
   stepSeconds(3);
   assert(systemState == STATE_WARNING && !isPumpOn() && !isAlarmOn());
   stepSeconds(2);
@@ -438,14 +438,14 @@ int main() {
   g_btn_pin = HIGH;
   g_mock_millis += 100; loop();
 
-  setNormalizedSensors(3200, 400, 2900);
+  setNormalizedSensors(3200, 2900);
   stepSeconds(5);
   assert(systemState == STATE_ALARM_FIRE && isAlarmOn() && isPumpOn());
   printf("[PASS] TC-04, TC-08 & Nut tat coi: Ro gas khoa cung bom, giu nut khi bao dong khong mo AP\n");
 
   // TC-05: Bơm tự động chạy quá 60s -> tự ngắt bảo vệ (pump_limit = true)
   resetMcu(false);
-  setNormalizedSensors(3300, 400, 300);
+  setNormalizedSensors(3300, 300);
   stepSeconds(5);
   stepSeconds(59);
   assert(isPumpOn() && !pumpLimitReached);
@@ -546,7 +546,7 @@ int main() {
                 "{\"v\":1,\"command_id\":45,\"result\":\"REJECTED\",\"reject_reason\":\"NOT_IN_ALARM\",\"pump_on\":false,\"alarm_on\":false}") == 0);
 
   // SILENCE_ALARM lúc ALARM_FIRE -> EXECUTED, tắt còi nhưng giữ nguyên bơm & LED
-  setNormalizedSensors(3200, 400, 300);
+  setNormalizedSensors(3200, 300);
   stepSeconds(5);
   assert(systemState == STATE_ALARM_FIRE && isPumpOn() && isAlarmOn());
   clearPubHistory();
@@ -572,7 +572,7 @@ int main() {
   // P4-04: MQTT PUMP_ON khi ALARM_GAS -> GAS_HAZARD; khi pump_limit -> PUMP_LIMIT
   resetMcu(true);
   stepSeconds(60); // Hết mq_warmup
-  setNormalizedSensors(100, 400, 2800);
+  setNormalizedSensors(100, 2800);
   stepSeconds(5);
   assert(systemState == STATE_ALARM_GAS && isAlarmOn() && !isPumpOn());
   clearPubHistory();
@@ -584,7 +584,7 @@ int main() {
 
   resetMcu(true);
   stepSeconds(1);
-  setNormalizedSensors(3300, 400, 300);
+  setNormalizedSensors(3300, 300);
   stepSeconds(65); // 5s confirm + 60s max pump
   assert(systemState == STATE_ALARM_FIRE && pumpLimitReached && !isPumpOn());
   clearPubHistory();
@@ -685,7 +685,7 @@ int main() {
   }
 
   // Chứng minh ngưỡng mới có tác dụng thực tế trên FSM (flame=1900 >= 1800 chỉ cần 3s -> ALARM_FIRE)
-  setNormalizedSensors(1900, 400, 300);
+  setNormalizedSensors(1900, 300);
   stepSeconds(2);
   assert(systemState == STATE_NORMAL);
   stepSeconds(1);
@@ -708,7 +708,7 @@ int main() {
   // P4-07: Giảm max_pump_duration_sec xuống thấp hơn thời gian đã bơm khi đang tạm dừng PUMP_OFF trong ALARM_FIRE
   resetMcu(true);
   stepSeconds(1);
-  setNormalizedSensors(3300, 400, 300);
+  setNormalizedSensors(3300, 300);
   stepSeconds(15); // 5s confirm + 10s auto pump (autoPumpRunSec == 10)
   assert(systemState == STATE_ALARM_FIRE && isPumpOn());
   deliverMqtt(TOPIC_CMD, "{\"v\":1,\"command_id\":70,\"command_type\":\"PUMP_OFF\",\"duration_sec\":null}");

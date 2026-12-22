@@ -21,7 +21,7 @@ All sensor reading, hazard confirmation, and buzzer/LED/pump actuation runs loca
 stateDiagram-v2
     [*] --> NORMAL: Boot (Pump, Buzzer, LED all OFF)
 
-    NORMAL --> WARNING: Smoke or gas >= threshold for 3s
+    NORMAL --> WARNING: Gas >= threshold for 3s
     WARNING --> NORMAL: All channels < 0.9 * threshold for 5s
 
     NORMAL --> ALARM_FIRE: Flame >= threshold for N cycles (5s)
@@ -85,7 +85,7 @@ Fixed constants: `SAMPLE_INTERVAL_MS = 1000`, `WARN_CYCLES = 3`, `CLEAR_CYCLES =
 
 1. **Fail-Safe Boot:** Very first lines of `setup()` MUST drive `GPIO26` (Pump), `GPIO27` (Buzzer), and `GPIO25` (LED) to `OFF` before doing anything else. Never restore pump-ON state from NVS after reboot.
 2. **Hardware Watchdog:** Enable 10-second ESP32 Task Watchdog Timer so any firmware hang resets cleanly into safe OFF state.
-3. **ADC1 Only & Power Isolation:** Wire all analog sensors exclusively to `ADC1` (`GPIO32–GPIO39`, never `ADC2` which conflicts with WiFi). Step `5V` MQ-2/MQ-6 `AO` pins down to `<= 3.3V` via resistive divider (`10kΩ + 20kΩ`). Power the DC water pump from a **separate 5–12V supply** (common `GND` only, with `1N4007` flyback diode across pump terminals).
+3. **ADC1 Only & Power Isolation:** Wire all analog sensors exclusively to `ADC1` (`GPIO32–GPIO39`, never `ADC2` which conflicts with WiFi). Step `5V` MQ-6 `AO` pin down to `<= 3.3V` via resistive divider (`10kΩ + 20kΩ`). Power the DC water pump from a **separate 5–12V supply** (common `GND` only, with `1N4007` flyback diode across pump terminals).
 
 | Function                    | ESP32-DevKit Pin  | Mode           | Notes                                                       |
 | :-------------------------- | :---------------: | :------------- | :---------------------------------------------------------- |

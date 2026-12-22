@@ -96,12 +96,21 @@ export interface CommandItem {
   command_id: number;
   device_id: string;
   issued_by_user_id: number | null;
+  issued_by_username?: string | null;
+  issued_by_full_name?: string | null;
   command_type: CommandType;
   duration_sec: number | null;
   status: CommandStatus;
   reject_reason: string | null;
   issued_at: string;
   acked_at: string | null;
+}
+
+export interface CommandsListResponse {
+  items: CommandItem[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
 export interface IssueCommandRequest {
@@ -152,6 +161,9 @@ export interface AdminDeviceItem {
 
 export interface AdminDevicesListResponse {
   items: AdminDeviceItem[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
 export interface CreateDeviceRequest {
@@ -159,6 +171,11 @@ export interface CreateDeviceRequest {
   device_type: DeviceType;
   device_name: string;
   zone_code: string;
+}
+
+export interface UpdateDeviceRequest {
+  device_name?: string;
+  zone_code?: string;
 }
 
 export interface CreateDeviceResponse {
@@ -181,6 +198,9 @@ export interface AdminUserItem {
 
 export interface AdminUsersListResponse {
   items: AdminUserItem[];
+  total: number;
+  page: number;
+  page_size: number;
 }
 
 export interface CreateUserRequest {
@@ -234,9 +254,13 @@ export const fireApi = {
     return data;
   },
 
-  async getMe(): Promise<UserProfile> {
-    const { data } = await axiosClient.get<UserProfile>('/api/auth/me');
+  async refresh(): Promise<LoginResponse> {
+    const { data } = await axiosClient.post<LoginResponse>('/api/auth/refresh');
     return data;
+  },
+
+  async logout(): Promise<void> {
+    await axiosClient.post('/api/auth/logout');
   },
 
   async updateMe(body: { username?: string; full_name?: string }): Promise<UserProfile> {
@@ -276,6 +300,7 @@ export const fireApi = {
   },
 
   async getIncidents(params?: {
+    device_id?: string;
     status?: IncidentStatus;
     incident_type?: IncidentType;
     page?: number;
@@ -303,6 +328,19 @@ export const fireApi = {
     return data;
   },
 
+  async listCommands(params?: {
+    device_id?: string;
+    command_type?: CommandType;
+    status?: CommandStatus;
+    from?: string;
+    to?: string;
+    page?: number;
+    page_size?: number;
+  }): Promise<CommandsListResponse> {
+    const { data } = await axiosClient.get<CommandsListResponse>('/api/commands', { params });
+    return data;
+  },
+
   async getCommand(commandId: number): Promise<CommandItem> {
     const { data } = await axiosClient.get<CommandItem>(`/api/commands/${commandId}`);
     return data;
@@ -326,8 +364,14 @@ export const fireApi = {
     return data;
   },
 
-  async listDevices(): Promise<AdminDevicesListResponse> {
-    const { data } = await axiosClient.get<AdminDevicesListResponse>('/api/devices');
+  async listDevices(params?: {
+    search?: string;
+    device_type?: DeviceType;
+    status?: DeviceStatus;
+    page?: number;
+    page_size?: number;
+  }): Promise<AdminDevicesListResponse> {
+    const { data } = await axiosClient.get<AdminDevicesListResponse>('/api/devices', { params });
     return data;
   },
 
@@ -336,12 +380,29 @@ export const fireApi = {
     return data;
   },
 
+  async updateDevice(
+    deviceId: string,
+    body: UpdateDeviceRequest,
+  ): Promise<AdminDeviceItem> {
+    const { data } = await axiosClient.patch<AdminDeviceItem>(
+      `/api/devices/${encodeURIComponent(deviceId)}`,
+      body,
+    );
+    return data;
+  },
+
   async deleteDevice(deviceId: string): Promise<void> {
     await axiosClient.delete(`/api/devices/${encodeURIComponent(deviceId)}`);
   },
 
-  async listUsers(): Promise<AdminUsersListResponse> {
-    const { data } = await axiosClient.get<AdminUsersListResponse>('/api/users');
+  async listUsers(params?: {
+    search?: string;
+    role?: UserRole;
+    is_active?: boolean;
+    page?: number;
+    page_size?: number;
+  }): Promise<AdminUsersListResponse> {
+    const { data } = await axiosClient.get<AdminUsersListResponse>('/api/users', { params });
     return data;
   },
 
