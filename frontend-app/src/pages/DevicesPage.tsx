@@ -1,7 +1,4 @@
 import {
-  Check,
-  Copy,
-  KeyRound,
   Pencil,
   Plus,
   RefreshCw,
@@ -20,7 +17,6 @@ import {
   type AdminDeviceItem,
   type DeviceConfig,
   type DeviceStatus,
-  type DeviceType,
   type UpdateDeviceConfigRequest,
 } from "../api/fireApi";
 import PageContainer from "../components/PageContainer";
@@ -125,7 +121,6 @@ export default function DevicesPage() {
   const [pageSize, setPageSize] = useState(10);
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<DeviceType | "">("");
   const [statusFilter, setStatusFilter] = useState<DeviceStatus | "">("");
   const [reloadTick, setReloadTick] = useState(0);
   const [loadingDevices, setLoadingDevices] = useState(true);
@@ -134,18 +129,10 @@ export default function DevicesPage() {
   // Create Device State
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newDeviceId, setNewDeviceId] = useState("");
-  const [newDeviceType, setNewDeviceType] = useState<DeviceType>("CONTROLLER");
   const [newDeviceName, setNewDeviceName] = useState("");
   const [newZoneCode, setNewZoneCode] = useState("zone-01");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-
-  // One-time CAMERA API token banner
-  const [issuedToken, setIssuedToken] = useState<{
-    deviceId: string;
-    token: string;
-  } | null>(null);
-  const [tokenCopied, setTokenCopied] = useState(false);
 
   // Delete confirmation state
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -228,7 +215,6 @@ export default function DevicesPage() {
     fireApi
       .listDevices({
         search: debouncedSearch || undefined,
-        device_type: typeFilter || undefined,
         status: statusFilter || undefined,
         page,
         page_size: pageSize,
@@ -253,7 +239,7 @@ export default function DevicesPage() {
     return () => {
       cancelled = true;
     };
-  }, [debouncedSearch, typeFilter, statusFilter, page, pageSize, reloadTick]);
+  }, [debouncedSearch, statusFilter, page, pageSize, reloadTick]);
 
   useEffect(() => {
     if (!selectedConfigId) return;
@@ -324,7 +310,7 @@ export default function DevicesPage() {
     try {
       const created = await fireApi.createDevice({
         device_id: id,
-        device_type: newDeviceType,
+        device_type: "CONTROLLER",
         device_name: name,
         zone_code: zone,
       });
@@ -334,21 +320,11 @@ export default function DevicesPage() {
       setNewDeviceName("");
       setShowCreateForm(false);
 
-      if (created.api_token) {
-        setIssuedToken({
-          deviceId: created.device_id,
-          token: created.api_token,
-        });
-        setTokenCopied(false);
-      }
-
       setLoadingDevices(true);
       setReloadTick((t) => t + 1);
-      if (created.device_type === "CONTROLLER") {
-        setConfigLoading(true);
-        setConfigNotice(null);
-        setSelectedConfigId(created.device_id);
-      }
+      setConfigLoading(true);
+      setConfigNotice(null);
+      setSelectedConfigId(created.device_id);
       void refreshStatus();
     } catch (err) {
       const parsed = extractApiError(err, "Không thể tạo thiết bị mới.");
@@ -435,19 +411,6 @@ export default function DevicesPage() {
       toast.error(parsed.message);
     } finally {
       setDeletingId(null);
-    }
-  };
-
-  const handleCopyToken = async () => {
-    if (!issuedToken) return;
-    try {
-      await navigator.clipboard.writeText(issuedToken.token);
-      setTokenCopied(true);
-      toast.success("Đã sao chép API token vào clipboard.");
-    } catch {
-      toast.error(
-        "Trình duyệt chặn sao chép tự động, vui lòng bôi đen để copy.",
-      );
     }
   };
 
@@ -545,47 +508,6 @@ export default function DevicesPage() {
       }
     >
       <div className="space-y-8">
-        {/* One-time CAMERA API Token Banner */}
-        {issuedToken && (
-          <div className="border-2 border-black bg-warning/20 p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-black">
-                <KeyRound className="w-4 h-4" />
-                API Token một lần cho CAMERA "{issuedToken.deviceId}"
-              </div>
-              <button
-                type="button"
-                onClick={() => setIssuedToken(null)}
-                className="text-xs uppercase underline text-black hover:text-highlight cursor-pointer bg-transparent border-0 p-0"
-              >
-                Đã lưu, đóng lại
-              </button>
-            </div>
-            <p className="text-xs text-black">
-              Token này chỉ hiển thị <strong>MỘT LẦN DUY NHẤT</strong> (Backend
-              chỉ lưu mã băm SHA-256). Hãy sao chép và nạp vào firmware
-              ESP32-CAM ngay bây giờ.
-            </p>
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <code className="flex-1 bg-white border border-black px-3 py-2 text-xs font-mono break-all select-all">
-                {issuedToken.token}
-              </code>
-              <button
-                type="button"
-                onClick={() => void handleCopyToken()}
-                className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-black text-white text-xs uppercase tracking-wide hover:bg-black/85 cursor-pointer shrink-0"
-              >
-                {tokenCopied ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Copy className="w-3.5 h-3.5" />
-                )}
-                {tokenCopied ? "Đã sao chép" : "Sao chép"}
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* Create Device Form */}
         {showCreateForm && (
           <form
@@ -597,11 +519,11 @@ export default function DevicesPage() {
                 Đăng ký thiết bị IoT mới
               </h2>
               <span className="text-[11px] text-secondary">
-                CONTROLLER tự tạo cấu hình mặc định · CAMERA tự sinh api_token
+                ESP32-DevKit (CONTROLLER) · Tự động tạo cấu hình ngưỡng mặc định
               </span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="block text-[11px] uppercase text-secondary mb-1.5">
                   Mã thiết bị (device_id)
@@ -611,28 +533,12 @@ export default function DevicesPage() {
                   required
                   value={newDeviceId}
                   onChange={(e) => setNewDeviceId(e.target.value)}
-                  placeholder="dk-02 hoặc cam-01"
+                  placeholder="dk-02"
                   className="w-full border border-secondary px-3 py-2 text-sm font-mono focus:outline-none focus:border-black"
                 />
                 <p className="text-[11px] text-secondary mt-1">
-                  Trùng với username MQTT trong Mosquitto ACL.
+                  Trùng với CN chứng thư mTLS / username trong Mosquitto ACL.
                 </p>
-              </div>
-
-              <div>
-                <label className="block text-[11px] uppercase text-secondary mb-1.5">
-                  Loại thiết bị
-                </label>
-                <select
-                  value={newDeviceType}
-                  onChange={(e) =>
-                    setNewDeviceType(e.target.value as DeviceType)
-                  }
-                  className="w-full border border-secondary px-3 py-2 text-sm bg-white focus:outline-none focus:border-black"
-                >
-                  <option value="CONTROLLER">CONTROLLER (ESP32-DevKit)</option>
-                  <option value="CAMERA">CAMERA (ESP32-CAM · P2)</option>
-                </select>
               </div>
 
               <div>
@@ -785,20 +691,6 @@ export default function DevicesPage() {
                   className="border border-secondary pl-8 pr-3 py-1.5 text-xs bg-white text-black focus:outline-none focus:border-black w-52"
                 />
               </div>
-
-              <select
-                value={typeFilter}
-                onChange={(e) => {
-                  setLoadingDevices(true);
-                  setTypeFilter(e.target.value as DeviceType | "");
-                  setPage(1);
-                }}
-                className="border border-secondary px-3 py-1.5 text-xs uppercase bg-white text-black"
-              >
-                <option value="">Tất cả loại</option>
-                <option value="CONTROLLER">CONTROLLER</option>
-                <option value="CAMERA">CAMERA</option>
-              </select>
 
               <select
                 value={statusFilter}

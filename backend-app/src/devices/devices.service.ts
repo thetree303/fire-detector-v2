@@ -1,4 +1,3 @@
-import { createHash, randomBytes } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -243,41 +242,32 @@ export class DevicesService {
     };
   }
 
-  /** HÀM 5: Đăng ký thiết bị mới (tự tạo device_configs nếu là CONTROLLER, sinh api_token nếu là CAMERA) */
+  /** HÀM 5: Đăng ký thiết bị bộ điều khiển mới (tự tạo device_configs mặc định) */
   async createDevice(dto: CreateDeviceDto) {
     const deviceId = dto.device_id.trim();
     const deviceName = dto.device_name.trim();
     const zoneCode = dto.zone_code.trim();
-
-    let plainApiToken: string | undefined;
-    let apiTokenHash: string | null = null;
-    if (dto.device_type === DeviceType.CAMERA) {
-      plainApiToken = randomBytes(32).toString('hex');
-      apiTokenHash = createHash('sha256').update(plainApiToken).digest('hex');
-    }
+    const deviceType = dto.device_type ?? DeviceType.CONTROLLER;
 
     try {
       await this.dataSource.transaction(async (manager) => {
         await manager.getRepository(Device).insert({
           deviceId,
-          deviceType: dto.device_type,
+          deviceType,
           deviceName,
           zoneCode,
           status: DeviceStatus.OFFLINE,
           lastSeenAt: null,
-          apiTokenHash,
         });
 
-        if (dto.device_type === DeviceType.CONTROLLER) {
-          await manager.getRepository(DeviceConfig).insert({
-            deviceId,
-            flameTriggerLevel: 2500,
-            gasThreshold: 2200,
-            confirmCyclesN: 5,
-            maxPumpDurationSec: 60,
-            pumpHoldSec: 5,
-          });
-        }
+        await manager.getRepository(DeviceConfig).insert({
+          deviceId,
+          flameTriggerLevel: 2500,
+          gasThreshold: 2200,
+          confirmCyclesN: 5,
+          maxPumpDurationSec: 60,
+          pumpHoldSec: 5,
+        });
       });
     } catch (err) {
       const pgCode =
@@ -295,11 +285,10 @@ export class DevicesService {
 
     return {
       device_id: deviceId,
-      device_type: dto.device_type,
+      device_type: deviceType,
       device_name: deviceName,
       zone_code: zoneCode,
       status: DeviceStatus.OFFLINE,
-      ...(plainApiToken ? { api_token: plainApiToken } : {}),
     };
   }
 

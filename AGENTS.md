@@ -4,7 +4,6 @@
    - Before writing, modifying, or planning any code, ALWAYS read `@docs/00_OVERVIEW.md` and `@docs/PROGRESS.md` first to understand the overall architecture, component boundaries, and current implementation status.
    - Depending on the active task, MUST open and read the corresponding specification files before generating code:
      - **ESP32-DevKit Firmware (C++/Arduino):** Read `@docs/02_FIRMWARE_ESP32_DEVKIT.md` and `@docs/01_CONTRACTS_MQTT_AND_FCM.md`.
-     - **ESP32-CAM Firmware:** Read `@docs/03_FIRMWARE_ESP32_CAM_P2.md` and `@docs/01_CONTRACTS_MQTT_AND_FCM.md`.
      - **PostgreSQL Database / Migrations:** Read `@docs/04_DATABASE_SCHEMA.md`.
      - **Backend (REST API, MQTT Client, Background Jobs):** Read `@docs/05_BACKEND_API_AND_JOBS.md`, `@docs/04_DATABASE_SCHEMA.md`, and `@docs/01_CONTRACTS_MQTT_AND_FCM.md`.
      - **Frontend (React PWA):** Read `@docs/06_FRONTEND_REACT_PWA.md` and `@docs/05_BACKEND_API_AND_JOBS.md`.

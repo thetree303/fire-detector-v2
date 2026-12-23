@@ -71,7 +71,6 @@ export class DatabaseSeedService implements OnApplicationBootstrap {
         zoneCode,
         status: DeviceStatus.OFFLINE,
         lastSeenAt: null,
-        apiTokenHash: null,
       })
       .orIgnore()
       .execute();

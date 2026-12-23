@@ -1,4 +1,4 @@
-import { IsEnum, IsNotEmpty, IsString, Matches, MaxLength } from 'class-validator';
+import { IsEnum, IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { DeviceType } from '../enums/device-type.enum.js';
 
 export class CreateDeviceDto {
@@ -8,8 +8,9 @@ export class CreateDeviceDto {
   })
   device_id!: string;
 
-  @IsEnum(DeviceType, { message: 'device_type must be CONTROLLER or CAMERA' })
-  device_type!: DeviceType;
+  @IsOptional()
+  @IsEnum(DeviceType, { message: 'device_type must be CONTROLLER' })
+  device_type?: DeviceType;
 
   @IsString()
   @IsNotEmpty({ message: 'device_name is required' })

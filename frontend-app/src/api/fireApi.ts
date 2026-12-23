@@ -2,7 +2,7 @@ import axios from 'axios';
 import { axiosClient } from './axiosClient';
 
 export type UserRole = 'ADMIN' | 'OPERATOR';
-export type DeviceType = 'CONTROLLER' | 'CAMERA';
+export type DeviceType = 'CONTROLLER';
 export type SystemState = 'NORMAL' | 'WARNING' | 'ALARM_GAS' | 'ALARM_FIRE';
 export type DeviceStatus = 'ONLINE' | 'OFFLINE';
 export type IncidentType = 'FIRE' | 'GAS_LEAK';
@@ -172,7 +172,7 @@ export interface AdminDevicesListResponse {
 
 export interface CreateDeviceRequest {
   device_id: string;
-  device_type: DeviceType;
+  device_type?: DeviceType;
   device_name: string;
   zone_code: string;
 }
@@ -188,7 +188,6 @@ export interface CreateDeviceResponse {
   device_name: string;
   zone_code: string;
   status: DeviceStatus;
-  api_token?: string;
 }
 
 export interface AdminUserItem {

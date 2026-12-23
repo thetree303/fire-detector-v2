@@ -11,6 +11,7 @@ import { InitialSchema1765000000000 } from './database/migrations/1765000000000-
 import { ReplaceSmokeWithDht111766000000000 } from './database/migrations/1766000000000-ReplaceSmokeWithDht11.js';
 import { AddRefreshTokens1767000000000 } from './database/migrations/1767000000000-AddRefreshTokens.js';
 import { AddManualAlarmTriggerSource1768000000000 } from './database/migrations/1768000000000-AddManualAlarmTriggerSource.js';
+import { RemoveCameraSupport1769000000000 } from './database/migrations/1769000000000-RemoveCameraSupport.js';
 import { DeviceCommand } from './devices/device-command.entity.js';
 import { DeviceConfig } from './devices/device-config.entity.js';
 import { Device } from './devices/device.entity.js';
@@ -54,6 +55,7 @@ import { UsersModule } from './users/users.module.js';
           ReplaceSmokeWithDht111766000000000,
           AddRefreshTokens1767000000000,
           AddManualAlarmTriggerSource1768000000000,
+          RemoveCameraSupport1769000000000,
         ],
         synchronize: false,
         migrationsRun: true,

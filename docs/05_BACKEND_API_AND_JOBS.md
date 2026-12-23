@@ -42,8 +42,7 @@ All `/api/*` routes return JSON (`{"error": {"code": "...", "message": "..."}}` 
 | `GET`  | `/api/status`                  | Authenticated | Polled every 3s by PWA: returns `devices` (each with `latest_reading` + computed `stale: status=='OFFLINE' \|\| age>15s`) and `open_incidents` |
 | `GET`  | `/api/devices/{id}/readings`   | Authenticated | Query `limit` (default `120`, max `500`) or `from`/`to` → time-series points for sensor charts                                                 |
 | `GET`  | `/api/incidents`               | Authenticated | Paginated incident list (`device_id`, `status`, `incident_type`, `page`, `page_size`)                                                          |
-| `GET`  | `/api/incidents/{incident_id}` | Authenticated | Full incident details + matching `commands` (+ `media` list if `P2` enabled)                                                                   |
-| `GET`  | `/api/media/{media_id}`        | Authenticated | (`P2`) Streams incident JPEG image                                                                                                             |
+| `GET`  | `/api/incidents/{incident_id}` | Authenticated | Full incident details + matching `commands`                                                                                                    |
 | `GET`  | `/api/health`                  | Public        | Returns `200 {"db": "ok", "mqtt": "ok"}`                                                                                                       |
 
 ### 2.3. Actuator Commands, Threshold Config & Device Registry
@@ -56,10 +55,9 @@ All `/api/*` routes return JSON (`{"error": {"code": "...", "message": "..."}}` 
 | `GET`    | `/api/devices/{id}/config`                    | Authenticated | Reads `device_configs` thresholds & pump timers                                                                        |
 | `PUT`    | `/api/devices/{id}/config`                    | `ADMIN`       | Validates ranges, saves to `device_configs`, and publishes retained MQTT `fire/{id}/config`                            |
 | `GET`    | `/api/devices`                                | `ADMIN`       | Paginated IoT device list (`search`, `device_type`, `status`, `page`, `page_size`)                                     |
-| `POST`   | `/api/devices`                                | `ADMIN`       | Registers device (auto-creates default `device_configs` for `CONTROLLER`; generates one-time `api_token` for `CAMERA`) |
-| `PATCH`  | `/api/devices/{id}`                           | `ADMIN`       | Updates `device_name` and/or `zone_code` only (`device_type` is immutable)                                             |
-| `DELETE` | `/api/devices/{id}`                           | `ADMIN`       | Deletes a device                                                                                                       |
-| `POST`   | `/device-api/zones/{zone_code}/images` (`P2`) | Device Token  | Internal LAN only: accepts raw JPEG (`<= 200 KB`) from `ESP32-CAM` and attaches to active zone incident                |
+| `POST`   | `/api/devices`               | `ADMIN`       | Registers a `CONTROLLER` device and auto-creates default `device_configs`                                              |
+| `PATCH`  | `/api/devices/{id}`          | `ADMIN`       | Updates `device_name` and/or `zone_code` only (`device_type` is immutable)                                             |
+| `DELETE` | `/api/devices/{id}`          | `ADMIN`       | Deletes a device                                                                                                       |
 
 ---
 

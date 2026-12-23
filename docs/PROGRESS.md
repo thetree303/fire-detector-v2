@@ -1,18 +1,17 @@
 # PROJECT IMPLEMENTATION PROGRESS
 
-_(Streamlined 4 Core Phases + Optional Phase 5 for IoT Course Project)_
+_(Streamlined 4 Core Phases for IoT Course Project — `ESP32-CAM` / `P2` camera scope removed)_
 
 ---
 
 ## Implementation Overview
 
-|    Phase    | Core Work Package                                                                      | Priority |      Status       |
-| :---------: | :------------------------------------------------------------------------------------- | :------: | :---------------: |
-| **Phase 1** | Single-file Local Safety Firmware on `ESP32-DevKit` (no WiFi/MQTT required)            |  **P0**  |  `[x]` Completed  |
-| **Phase 2** | Mosquitto, PostgreSQL (6 core tables), NestJS MQTT Ingest & ESP32 WiFi/MQTT connection |  **P0**  |  `[x]` Completed  |
-| **Phase 3** | Direct FCM Web Push, HTTPS Tunnel & Core Monitoring React PWA (Complete MVP)           |  **P0**  |  `[x]` Completed  |
-| **Phase 4** | Remote Pump/Silence Control (`cmd/ack`), Remote Threshold Config & Admin Screens       |  **P1**  |  `[x]` Completed  |
-| **Phase 5** | _(Optional)_ `ESP32-CAM` UART `START`/`STOP` & LAN HTTP Incident Photo Upload          |  **P2**  | `[ ]` Not started |
+|    Phase    | Core Work Package                                                                      | Priority |     Status      |
+| :---------: | :------------------------------------------------------------------------------------- | :------: | :-------------: |
+| **Phase 1** | Single-file Local Safety Firmware on `ESP32-DevKit` (no WiFi/MQTT required)            |  **P0**  | `[x]` Completed |
+| **Phase 2** | Mosquitto, PostgreSQL (6 core tables), NestJS MQTT Ingest & ESP32 WiFi/MQTT connection |  **P0**  | `[x]` Completed |
+| **Phase 3** | Direct FCM Web Push, HTTPS Tunnel & Core Monitoring React PWA (Complete MVP)           |  **P0**  | `[x]` Completed |
+| **Phase 4** | Remote Pump/Silence Control (`cmd/ack`), Remote Threshold Config & Admin Screens       |  **P1**  | `[x]` Completed |
 
 ---
 
@@ -103,11 +102,10 @@ _Specs: `docs/01_CONTRACTS_MQTT_AND_FCM.md`, `docs/02_FIRMWARE_ESP32_DEVKIT.md`,
 
 ---
 
-## Phase 5: `ESP32-CAM` Scene Photos (`P2` - Optional)
+## Scope Update: Camera Removal
 
-_Specs: `docs/03_FIRMWARE_ESP32_CAM_P2.md`, `docs/05_BACKEND_API_AND_JOBS.md`_
-
-- [ ] **UART Trigger & Camera Upload:** Send `START`/`STOP` over `UART2` from DevKit; capture & POST JPEGs from `ESP32-CAM` to `POST /device-api/zones/{zone_code}/images`; render photo gallery via `GET /api/media/{id}` on React PWA.
+- [x] **Removed `ESP32-CAM` (`P2`) scope across Backend, Frontend, and Docs:** Removed `DeviceType.CAMERA`, `api_token_hash` / `api_token` generation, empty `backend-app/src/media/`, CAMERA UI/filter/token banner in React PWA, `docs/03_FIRMWARE_ESP32_CAM_P2.md`, and all camera references across `docs/` & `AGENTS.md`.
+  - Modified/Created: `backend-app/src/database/{database-seed.service.ts,migrations/1769000000000-RemoveCameraSupport.ts}`, `backend-app/src/app.module.ts`, `backend-app/src/devices/{device.entity.ts,devices.service.ts,enums/device-type.enum.ts,dto/create-device.dto.ts,dto/list-devices-query.dto.ts}`, `frontend-app/src/api/fireApi.ts`, `frontend-app/src/pages/DevicesPage.tsx`, `AGENTS.md`, `docs/{00_OVERVIEW.md,01_CONTRACTS_MQTT_AND_FCM.md,02_FIRMWARE_ESP32_DEVKIT.md,04_DATABASE_SCHEMA.md,05_BACKEND_API_AND_JOBS.md,07_OPS_SECURITY_AND_QA.md,PROGRESS.md}`
 
 ---
 

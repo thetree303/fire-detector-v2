@@ -1,4 +1,4 @@
-# 04. POSTGRESQL DATABASE SCHEMA (6 CORE TABLES + 1 OPTIONAL P2 TABLE)
+# 04. POSTGRESQL DATABASE SCHEMA
 
 _(Streamlined Course-Project Schema - Server-assigned `TIMESTAMPTZ` UTC timestamps, zero redundant outbox/version tables)_
 
@@ -15,7 +15,6 @@ erDiagram
     DEVICES ||--o{ SENSOR_READINGS : "streams telemetry"
     DEVICES ||--o{ DEVICE_COMMANDS : "executes"
     DEVICES ||--o{ INCIDENTS : "triggers"
-    INCIDENTS ||--o{ INCIDENT_MEDIA : "has photos (P2)"
 
     USERS {
         bigint user_id PK
@@ -62,12 +61,6 @@ erDiagram
         varchar severity
         varchar status
     }
-    INCIDENT_MEDIA {
-        bigint media_id PK
-        bigint incident_id FK
-        int sequence_no
-        varchar file_path
-    }
 ```
 
 ---
@@ -99,16 +92,15 @@ erDiagram
 
 ### 3) `devices` (Registered IoT Boards)
 
-| Column           | Type           | Constraints                                                           | Description                                             |
-| :--------------- | :------------- | :-------------------------------------------------------------------- | :------------------------------------------------------ |
-| `device_id`      | `VARCHAR(50)`  | `PK`                                                                  | Must match MQTT `username` (e.g., `dk-01`, `cam-01`)    |
-| `device_type`    | `VARCHAR(20)`  | `NOT NULL, CHECK (device_type IN ('CONTROLLER','CAMERA'))`            | Board role                                              |
-| `device_name`    | `VARCHAR(100)` | `NOT NULL`                                                            | Display label                                           |
-| `zone_code`      | `VARCHAR(50)`  | `NOT NULL`                                                            | Zone identifier (e.g., `zone-01`)                       |
-| `status`         | `VARCHAR(10)`  | `NOT NULL, DEFAULT 'OFFLINE', CHECK (status IN ('ONLINE','OFFLINE'))` | Live connectivity state                                 |
-| `last_seen_at`   | `TIMESTAMPTZ`  | `NULL`                                                                | Timestamp of latest live (non-retained) MQTT packet     |
-| `api_token_hash` | `CHAR(64)`     | `NULL`                                                                | Optional `SHA-256` token hash for `ESP32-CAM` HTTP auth |
-| `created_at`     | `TIMESTAMPTZ`  | `NOT NULL, DEFAULT NOW()`                                             | Provisioning timestamp                                  |
+| Column         | Type           | Constraints                                                           | Description                                         |
+| :------------- | :------------- | :-------------------------------------------------------------------- | :-------------------------------------------------- |
+| `device_id`    | `VARCHAR(50)`  | `PK`                                                                  | Must match MQTT `username` / mTLS `CN` (e.g., `dk-01`) |
+| `device_type`  | `VARCHAR(20)`  | `NOT NULL, CHECK (device_type IN ('CONTROLLER'))`                     | Board role (`CONTROLLER`)                           |
+| `device_name`  | `VARCHAR(100)` | `NOT NULL`                                                            | Display label                                       |
+| `zone_code`    | `VARCHAR(50)`  | `NOT NULL`                                                            | Zone identifier (e.g., `zone-01`)                   |
+| `status`       | `VARCHAR(10)`  | `NOT NULL, DEFAULT 'OFFLINE', CHECK (status IN ('ONLINE','OFFLINE'))` | Live connectivity state                             |
+| `last_seen_at` | `TIMESTAMPTZ`  | `NULL`                                                                | Timestamp of latest live (non-retained) MQTT packet |
+| `created_at`   | `TIMESTAMPTZ`  | `NOT NULL, DEFAULT NOW()`                                             | Provisioning timestamp                              |
 
 ### 4) `device_configs` (Controller Thresholds & Pump Timers)
 
@@ -188,18 +180,3 @@ erDiagram
 | `created_at` | `TIMESTAMPTZ`                         | `NOT NULL, DEFAULT NOW()`                         | Creation timestamp                                   |
 
 - **Indexes:** `idx_refresh_tokens_user (user_id)`, `idx_refresh_tokens_expires (expires_at)` (auto-cleaned daily at 3:00 AM).
-
----
-
-## 3. Optional `P2` Table (`ESP32-CAM` Phase 5)
-
-### 8) `incident_media`
-
-| Column             | Type                                  | Constraints                                               |
-| :----------------- | :------------------------------------ | :-------------------------------------------------------- |
-| `media_id`         | `BIGINT GENERATED ALWAYS AS IDENTITY` | `PK`                                                      |
-| `incident_id`      | `BIGINT`                              | `NOT NULL, FK → incidents(incident_id) ON DELETE CASCADE` |
-| `camera_device_id` | `VARCHAR(50)`                         | `NOT NULL, FK → devices(device_id) ON DELETE CASCADE`     |
-| `sequence_no`      | `INT`                                 | `NOT NULL`                                                |
-| `file_path`        | `VARCHAR(255)`                        | `NOT NULL`                                                |
-| `captured_at`      | `TIMESTAMPTZ`                         | `NOT NULL, DEFAULT NOW()`                                 |

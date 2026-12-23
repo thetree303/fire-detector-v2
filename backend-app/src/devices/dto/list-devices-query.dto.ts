@@ -10,7 +10,7 @@ export class ListDevicesQueryDto {
   search?: string;
 
   @IsOptional()
-  @IsEnum(DeviceType, { message: 'device_type must be CONTROLLER or CAMERA' })
+  @IsEnum(DeviceType, { message: 'device_type must be CONTROLLER' })
   device_type?: DeviceType;
 
   @IsOptional()

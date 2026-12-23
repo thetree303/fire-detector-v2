@@ -37,12 +37,12 @@ stateDiagram-v2
     ALARM_FIRE --> ALARM_GAS: Flame safe + pump_hold_sec elapsed, gas still >= threshold
 ```
 
-| `system_state`   | Status LED (`GPIO25`) | Buzzer (`GPIO27`)        | Water Pump (`GPIO26`)         | UART2 to `ESP32-CAM` (`P2`) |
-| :--------------- | :-------------------- | :----------------------- | :---------------------------- | :-------------------------- |
-| **`NORMAL`**     | OFF                   | OFF                      | OFF (unless manual run)       | `STOP` (when leaving alarm) |
-| **`WARNING`**    | Slow blink (1 Hz)     | OFF                      | OFF (unless manual run)       | Idle                        |
-| **`ALARM_GAS`**  | Fast blink (4 Hz)     | **ON** (unless silenced) | **STRICTLY LOCKED OFF**       | `START`                     |
-| **`ALARM_FIRE`** | Solid ON              | **ON** (unless silenced) | **AUTO ON** (with hold/limit) | `START`                     |
+| `system_state`   | Status LED (`GPIO25`) | Buzzer (`GPIO27`)        | Water Pump (`GPIO26`)         |
+| :--------------- | :-------------------- | :----------------------- | :---------------------------- |
+| **`NORMAL`**     | OFF                   | OFF                      | OFF (unless manual run)       |
+| **`WARNING`**    | Slow blink (1 Hz)     | OFF                      | OFF (unless manual run)       |
+| **`ALARM_GAS`**  | Fast blink (4 Hz)     | **ON** (unless silenced) | **STRICTLY LOCKED OFF**       |
+| **`ALARM_FIRE`** | Solid ON              | **ON** (unless silenced) | **AUTO ON** (with hold/limit) |
 
 ---
 
@@ -103,4 +103,3 @@ Fixed constants: `SAMPLE_INTERVAL_MS = 1000`, `WARN_CYCLES = 3`, `CLEAR_CYCLES =
 | System / Network LED        |     `GPIO2`       | `OUTPUT`       | Built-in blue LED (AP / Warmup / Offline / Online indicator)|
 | WiFi Setup Pushbutton       |     `GPIO33`      | `INPUT_PULLUP` | Active `LOW` to `GND`; hold 5s in `NORMAL` to open AP       |
 | Manual Fire / Stop Button   |     `GPIO14`      | `INPUT_PULLUP` | Active `LOW` to `GND`; hold 5s to activate/stop alarm+pump  |
-| UART2 to `ESP32-CAM` (`P2`) | `GPIO17`/`GPIO16` | `TX2` / `RX2`  | Optional Phase 5 (`115200 8N1`, common `GND`)               |

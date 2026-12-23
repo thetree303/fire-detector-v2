@@ -12,7 +12,6 @@ _(Streamlined MQTT & FCM Contracts - see overview in `docs/00_OVERVIEW.md`)_
 | `Backend` ↔ `Mosquitto`        | MQTT 3.1.1 (TCP `127.0.0.1:1883` localhost)    | Bidirectional           | Dedicated `backend` user in Mosquitto `password_file` and `acl_file` (loopback only)           |
 | `React PWA` ↔ `Backend`        | HTTPS REST JSON (Tunnel / LAN)                 | Client → Server         | `Authorization: Bearer <jwt>`                                                                  |
 | `Backend` → `FCM HTTP v1 API`  | HTTPS (`fcm.googleapis.com:443`)               | Backend → Cloud         | Firebase Admin SDK (Service Account JSON)                                                      |
-| `ESP32-CAM` → `Backend` (`P2`) | HTTP/1.1 POST (`:8080` internal LAN)           | Camera → Server         | `Authorization: Bearer <device_token>` (`SHA-256` hash in `devices` table)                     |
 
 ### Mosquitto `acl_file`
 

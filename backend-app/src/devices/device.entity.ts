@@ -23,9 +23,6 @@ export class Device {
   @Column({ type: 'timestamptz', name: 'last_seen_at', nullable: true })
   lastSeenAt: Date | null;
 
-  @Column({ type: 'char', length: 64, name: 'api_token_hash', nullable: true })
-  apiTokenHash: string | null;
-
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;
 
