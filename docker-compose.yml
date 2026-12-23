@@ -9,7 +9,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-fire_detector}
       TZ: UTC
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -29,6 +29,79 @@ services:
       - ./infra/mosquitto/config:/mosquitto/config
       - ./infra/mosquitto/certs:/mosquitto/certs:ro
       - mosquitto_data:/mosquitto/data
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend-app/Dockerfile
+    container_name: fire-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mosquitto:
+        condition: service_started
+    environment:
+      PORT: 8080
+      DATABASE_URL: postgres://${POSTGRES_USER:-fire_user}:${POSTGRES_PASSWORD:-fire_pass}@postgres:5432/${POSTGRES_DB:-fire_detector}
+
+      JWT_SECRET: ${JWT_SECRET:-dev-change-this-jwt-secret-min-32-chars-2026}
+      JWT_ACCESS_EXPIRATION: ${JWT_ACCESS_EXPIRATION:-900}
+      JWT_REFRESH_EXPIRATION_DAYS: ${JWT_REFRESH_EXPIRATION_DAYS:-7}
+      JWT_ISSUER: ${JWT_ISSUER:-fire-detector-api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-fire-detector-pwa}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+
+      MQTT_BROKER_URL: mqtt://mosquitto:1883
+      MQTT_USERNAME: ${MQTT_USERNAME:-backend}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-backend_mqtt_pass}
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-fire-backend-main}
+
+      INIT_ADMIN_USER: ${INIT_ADMIN_USER:-admin}
+      INIT_ADMIN_PASSWORD: ${INIT_ADMIN_PASSWORD:-admin123}
+      INIT_ADMIN_NAME: ${INIT_ADMIN_NAME:-System Administrator}
+      INIT_DEVICE_ID: ${INIT_DEVICE_ID:-dk-01}
+      INIT_DEVICE_NAME: ${INIT_DEVICE_NAME:-Lab Main Controller}
+      INIT_ZONE_CODE: ${INIT_ZONE_CODE:-zone-01}
+
+      READINGS_RETENTION_DAYS: ${READINGS_RETENTION_DAYS:-30}
+      FIREBASE_SERVICE_ACCOUNT_PATH: /app/secrets/firebase-service-account.json
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8080}:8080"
+    volumes:
+      - ./backend-app/secrets:/app/secrets:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend-app/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY:-}
+        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-}
+        VITE_FIREBASE_MESSAGING_SENDER_ID: ${VITE_FIREBASE_MESSAGING_SENDER_ID:-}
+        VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:-}
+        VITE_FIREBASE_VAPID_KEY: ${VITE_FIREBASE_VAPID_KEY:-}
+    container_name: fire-frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "0.0.0.0:${FRONTEND_PORT:-3000}:80"
 
 volumes:
   pg_data:

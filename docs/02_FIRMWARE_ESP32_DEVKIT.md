@@ -1,105 +1,107 @@
-# 02. ESP32-DEVKIT FIRMWARE, STATE MACHINES & HARDWARE SAFETY
+# 02. FIRMWARE ESP32-DEVKIT, MÁY TRẠNG THÁI & AN TOÀN PHẦN CỨNG
 
-_(Streamlined Single-File Arduino Firmware Specification - see MQTT contracts in `docs/01_CONTRACTS_MQTT_AND_FCM.md`)_
-
----
-
-## 1. Local Safety & Anti-False-Alarm Mechanisms
-
-All sensor reading, hazard confirmation, and buzzer/LED/pump actuation runs locally on **`ESP32-DevKit`** every **1 second** inside a single flat `src/main.cpp` file (zero WiFi/Backend dependency):
-
-1. **5-Sample Averaging & Active-Low Normalization:** Every 1-second tick, ESP32 reads 5 quick `analogRead()` samples per hazard channel (`flame` on `GPIO34` and `gas` MQ-6 on `GPIO32`) and averages them (`0..4095`). Because standard IR flame modules pull `AO` voltage LOW near flame, firmware inverts the flame channel (`4095 - raw`) so **higher value = higher hazard**. Additionally, a **DHT11** on `GPIO4` is sampled every **2 seconds** for ambient `temperature` (°C) and `humidity` (%RH) strictly for environmental monitoring (never triggers alarms).
-2. **Gas Heater Warm-up (`mq_warmup` = 60s):** During the first `60 seconds` after boot, the MQ-6 gas heater is unstable. Firmware sets `mq_warmup = true` to **ignore the gas threshold**, while **monitoring the IR flame sensor immediately from second zero**.
-3. **Consecutive Cycle Confirmation (`confirm_cycles_n` = 5s default):** A single spike is NOT an alarm. Flame or gas must stay `>= threshold` for `confirm_cycles_n` consecutive seconds to trigger `ALARM_*` (gas `>= gas_threshold` for `WARN_CYCLES = 3s` triggers early `WARNING`). Dropping below threshold immediately resets that channel's breach counter to `0`.
-4. **Clear Recovery Hysteresis (`< 0.9 × threshold` for `CLEAR_CYCLES` = 5s):** An active warning or alarm clears back to `NORMAL` only after all channels stay below `90%` of their trigger threshold (`val * 10 < threshold * 9`) continuously for `5 seconds`.
+_(Đặc tả Firmware Arduino một tệp tinh gọn — xem hợp đồng MQTT tại `docs/01_CONTRACTS_MQTT_AND_FCM.md`)_
 
 ---
 
-## 2. Four-State Fire Detection FSM
+## 1. Cơ chế an toàn cục bộ & Chống báo động giả
+
+Toàn bộ việc đọc cảm biến, xác nhận nguy cơ và điều khiển còi/LED/máy bơm chạy cục bộ trên **`ESP32-DevKit`** theo chu kỳ **1 giây** trong duy nhất một tệp `src/main.cpp` (không phụ thuộc Wi-Fi hay Backend):
+
+1. **Lấy trung bình 5 mẫu & Chuẩn hóa mức thấp tích cực:** Ở mỗi chu kỳ 1 giây, ESP32 đọc nhanh 5 mẫu `analogRead()` cho mỗi kênh nguy hiểm (`flame` tại `GPIO34` và `gas` MQ-6 tại `GPIO32`) rồi lấy trung bình (`0..4095`). Do mạch cảm biến lửa IR thông dụng kéo điện áp chân `AO` xuống thấp khi gặp lửa, firmware đảo ngay giá trị (`4095 - raw`) để thống nhất **giá trị càng cao = nguy hiểm càng lớn**. Cảm biến **`DHT11`** tại `GPIO4` được đọc mỗi **2 giây** để lấy `temperature` (°C) và `humidity` (%RH) phục vụ giám sát môi trường (không kích hoạt báo động).
+2. **Thời gian làm nóng cảm biến gas (`mq_warmup` = 60s):** Trong **60 giây đầu** sau khi cấp nguồn, bộ gia nhiệt của cảm biến khí `MQ-6` chưa ổn định. Firmware bật `mq_warmup = true` để **bỏ qua ngưỡng khí gas**, trong khi **cảm biến lửa IR vẫn giám sát ngay từ giây thứ 0**.
+3. **Xác nhận theo nhiều chu kỳ liên tiếp (`confirm_cycles_n` = 5s mặc định):** Một xung nhiễu đơn lẻ không thể gây báo động. Giá trị lửa hoặc gas phải duy trì `>= threshold` đủ `confirm_cycles_n` giây liên tiếp mới kích hoạt `ALARM_*` (riêng gas `>= gas_threshold` đủ `WARN_CYCLES = 3s` sẽ kích hoạt mức cảnh báo sớm `WARNING`). Nếu giá trị tụt xuống dưới ngưỡng, bộ đếm vi phạm của kênh đó lập tức đặt lại về `0`.
+4. **Độ trễ hồi phục có trễ ngắt (`< 0.9 × threshold` trong `CLEAR_CYCLES` = 5s):** Trạng thái cảnh báo hoặc báo động chỉ trở về `NORMAL` sau khi mọi kênh đều giảm xuống dưới **90% ngưỡng kích hoạt** (`val * 10 < threshold * 9`) liên tục trong **5 giây**.
+
+---
+
+## 2. Máy trạng thái phát hiện cháy 4 trạng thái (FSM)
 
 ```mermaid
 stateDiagram-v2
-    [*] --> NORMAL: Boot (Pump, Buzzer, LED all OFF)
+    [*] --> NORMAL: Khởi động (Bơm, Còi, LED đều TẮT)
 
-    NORMAL --> WARNING: Gas >= threshold for 3s
-    WARNING --> NORMAL: All channels < 0.9 * threshold for 5s
+    NORMAL --> WARNING: Gas >= ngưỡng trong 3s
+    WARNING --> NORMAL: Mọi kênh < 0.9 * ngưỡng trong 5s
 
-    NORMAL --> ALARM_FIRE: Flame >= threshold for N cycles (5s)
-    WARNING --> ALARM_FIRE: Flame >= threshold for N cycles (5s)
+    NORMAL --> ALARM_FIRE: Lửa >= ngưỡng trong N chu kỳ (5s)
+    WARNING --> ALARM_FIRE: Lửa >= ngưỡng trong N chu kỳ (5s)
 
-    NORMAL --> ALARM_GAS: Gas >= threshold for N cycles (5s), no flame
-    WARNING --> ALARM_GAS: Gas >= threshold for N cycles (5s), no flame
+    NORMAL --> ALARM_GAS: Gas >= ngưỡng trong N chu kỳ (5s), không có lửa
+    WARNING --> ALARM_GAS: Gas >= ngưỡng trong N chu kỳ (5s), không có lửa
 
-    ALARM_GAS --> ALARM_FIRE: Flame >= threshold for N cycles (5s)
-    ALARM_GAS --> NORMAL: All channels < 0.9 * threshold for 5s
+    ALARM_GAS --> ALARM_FIRE: Lửa >= ngưỡng trong N chu kỳ (5s)
+    ALARM_GAS --> NORMAL: Mọi kênh < 0.9 * ngưỡng trong 5s
 
-    ALARM_FIRE --> NORMAL: All channels < 0.9 * threshold for 5s + pump_hold_sec elapsed
-    ALARM_FIRE --> ALARM_GAS: Flame safe + pump_hold_sec elapsed, gas still >= threshold
+    ALARM_FIRE --> NORMAL: Mọi kênh < 0.9 * ngưỡng trong 5s + hết pump_hold_sec
+    ALARM_FIRE --> ALARM_GAS: Hết lửa + hết pump_hold_sec, nhưng gas vẫn >= ngưỡng
 ```
 
-| `system_state`   | Status LED (`GPIO25`) | Buzzer (`GPIO27`)        | Water Pump (`GPIO26`)         |
-| :--------------- | :-------------------- | :----------------------- | :---------------------------- |
-| **`NORMAL`**     | OFF                   | OFF                      | OFF (unless manual run)       |
-| **`WARNING`**    | Slow blink (1 Hz)     | OFF                      | OFF (unless manual run)       |
-| **`ALARM_GAS`**  | Fast blink (4 Hz)     | **ON** (unless silenced) | **STRICTLY LOCKED OFF**       |
-| **`ALARM_FIRE`** | Solid ON              | **ON** (unless silenced) | **AUTO ON** (with hold/limit) |
+| `system_state` | LED trạng thái (`GPIO25`) | Còi báo động (`GPIO27`) | Máy bơm nước (`GPIO26`) |
+| :--- | :--- | :--- | :--- |
+| **`NORMAL`** | TẮT | TẮT | TẮT (trừ khi đang chạy bơm thủ công) |
+| **`WARNING`** | Nhấp nháy chậm (1 Hz) | TẮT | TẮT (trừ khi đang chạy bơm thủ công) |
+| **`ALARM_GAS`** | Nhấp nháy nhanh (4 Hz) | **BẬT** (trừ khi đã tắt còi) | **KHÓA CỨNG TẮT (OFF)** |
+| **`ALARM_FIRE`** | Sáng liên tục | **BẬT** (trừ khi đã tắt còi) | **TỰ ĐỘNG BẬT** (có giữ bơm & giới hạn chạy) |
+
+> **Ưu tiên an toàn khi phát hiện đồng thời cả lửa và gas:** Nhánh xác nhận lửa luôn được xét trước khí gas, do đó hệ thống ưu tiên chuyển lên `ALARM_FIRE` để dập lửa ngay. Khi lửa đã tắt hoàn toàn nhưng nồng độ gas vẫn vượt ngưỡng, hệ thống chuyển về `ALARM_GAS` và lập tức khóa cứng máy bơm.
 
 ---
 
-## 3. Three-Mode Water Pump & Buzzer Control
+## 3. Điều khiển máy bơm 3 chế độ & Nút nhấn vật lý
 
-Instead of a complex multi-cycle rest/lockout state machine, the water pump operates across **3 intuitive modes**:
+Máy bơm hoạt động qua **3 chế độ rõ ràng**:
 
-1. **`PUMP_OFF` (Default at boot):** Relay de-energized (`pump_on = false`).
-2. **`PUMP_AUTO` (Automatic Fire Suppression in `ALARM_FIRE`):**
-   - Automatically turns ON when entering `ALARM_FIRE` (taking over if a manual run was active).
-   - **Post-Fire Hold (`pump_hold_sec`, default `5s`):** Once flame drops `< 0.9 × flame_trigger_level` for `5s`, keeps pumping an extra `pump_hold_sec` seconds to extinguish embers before returning to `PUMP_OFF` and `NORMAL`.
-   - **Max Continuous Runtime Cutoff (`max_pump_duration_sec`, default `60s`):** If auto-pump runs continuously for `max_pump_duration_sec` in a single fire without extinguishing it (e.g., empty water tank), firmware cuts off the pump (`pump_limit = true`) to prevent dry-run motor burnout while keeping the buzzer ON. Resets automatically once the fire clears to `NORMAL`.
-   - **Operator Manual Stop (`PUMP_OFF` command):** Immediately turns off the pump (`manual_pump_stop = true` for the current alarm; resets if a new alarm occurs or operator sends `PUMP_ON`).
-3. **`PUMP_MANUAL` (Timed Remote Test/Control):**
-   - Activated by remote `PUMP_ON` with `1 <= duration_sec <= 60` (rejected with `GAS_HAZARD` during `ALARM_GAS`, or `PUMP_LIMIT` if `pump_limit == true`).
-   - Counts down locally via `millis()` and shuts off automatically when `duration_sec` expires (even if WiFi disconnects 1 ms later) or immediately if `PUMP_OFF` / `ALARM_GAS` occurs.
+1. **`PUMP_OFF` (Mặc định khi khởi động):** Ngắt kích relay (`pump_on = false`).
+2. **`PUMP_AUTO` (Dập cháy tự động trong `ALARM_FIRE`):**
+   - Tự động bật khi vào `ALARM_FIRE` (chiếm quyền nếu đang chạy bơm thủ công).
+   - **Giữ bơm sau khi tắt lửa (`pump_hold_sec`, mặc định `5s`):** Khi lửa giảm `< 0.9 × flame_trigger_level` đủ `5s`, bơm tiếp tục chạy thêm `pump_hold_sec` giây để dập tàn lửa rồi mới tắt về `PUMP_OFF` và trở về `NORMAL`.
+   - **Ngắt bảo vệ mô-tơ (`max_pump_duration_sec`, mặc định `60s`):** Nếu bơm tự động chạy liên tục chạm `max_pump_duration_sec` mà đám cháy chưa tắt (ví dụ hết nước trong bình), firmware tự ngắt bơm (`pump_limit = true`) để tránh cháy khô mô-tơ trong khi vẫn giữ còi báo động. Trạng thái này tự xóa khi đám cháy trở về `NORMAL`.
+   - **Người vận hành dừng thủ công (`PUMP_OFF`):** Tắt bơm ngay lập tức (`manual_pump_stop = true` trong đợt báo động hiện tại; tự đặt lại khi sang đợt báo động mới hoặc khi gửi lệnh `PUMP_ON`).
+3. **`PUMP_MANUAL` (Chạy thử / điều khiển có hẹn giờ từ xa):**
+   - Kích hoạt bằng lệnh `PUMP_ON` với `1 <= duration_sec <= 60` (từ chối với mã `GAS_HAZARD` nếu đang ở `ALARM_GAS`, hoặc `PUMP_LIMIT` nếu `pump_limit == true`).
+   - Đếm ngược cục bộ bằng `millis()` và tự động tắt khi hết `duration_sec` (ngay cả khi mất Wi-Fi ngay sau đó) hoặc tắt ngay khi nhận `PUMP_OFF` / phát sinh `ALARM_GAS`.
 
-**Remote Buzzer Silence (`SILENCE_ALARM`) & Physical Buttons (`GPIO14` / `GPIO33`):**
+**Tắt còi từ xa (`SILENCE_ALARM`) & 2 nút nhấn vật lý (`GPIO14` / `GPIO33`):**
 
-- **Manual Fire Alarm & Local Stop (`GPIO14`, `PIN_ALARM_BTN`):** Active `LOW` to `GND`, 50 ms debounce, **5-second continuous hold** (fast 8 Hz LED blink while holding):
-  - In `NORMAL` / `WARNING`: latches `manual_alarm = true`, enters `ALARM_FIRE` (buzzer + LED + `PUMP_AUTO` ON), publishes `event` with `"trigger_source": "MANUAL_BUTTON"`. Auto-pump `max_pump_duration_sec` motor cutoff still applies.
-  - While `manual_alarm == true`: holding 5s clears the latch; if no real flame is present, turns OFF pump & buzzer and returns immediately to `NORMAL` (or `ALARM_GAS` if gas >= threshold) with `"trigger_source": "MANUAL_BUTTON"`.
-  - During sensor-triggered `ALARM_FIRE` (or if real flame remains): holding 5s stops **both** pump and buzzer simultaneously (`manualPumpStopped = true`, `alarmSilenced = true`).
-  - During `ALARM_GAS`: holding 5s mutes buzzer while keeping water pump strictly OFF.
-- **WiFi Config Button (`GPIO33`, `PIN_WIFI_BTN`):** Active `LOW` to `GND`, 50 ms debounce; **hold 5s in `NORMAL` only** to re-open the non-blocking `WiFiManager` AP (`FireDetector-Setup`). No longer silences the buzzer.
-- **Remote `SILENCE_ALARM`:** Sets `alarm_silenced = true` (mutes buzzer only; LED and pump continue normally). Auto-unsilences on escalation or return to `NORMAL`.
+- **Nút Báo cháy thủ công & Dừng tại chỗ (`GPIO14`, `PIN_ALARM_BTN`):** Mức thấp tích cực nối `GND`, chống dội 50 ms, **nhấn giữ liên tục 5 giây** (LED nhấp nháy nhanh 8 Hz trong lúc giữ):
+  - Khi đang `NORMAL` / `WARNING`: chốt `manual_alarm = true`, kích hoạt `ALARM_FIRE` (bật còi + LED + `PUMP_AUTO`), gửi `event` với `"trigger_source": "MANUAL_BUTTON"`. Giới hạn bảo vệ mô-tơ `max_pump_duration_sec` vẫn áp dụng bình thường.
+  - Khi đang chốt `manual_alarm == true`: giữ 5s để hủy chốt; nếu không có lửa thật sẽ tắt ngay bơm & còi và trở về `NORMAL` (hoặc `ALARM_GAS` nếu gas còn cao) kèm `"trigger_source": "MANUAL_BUTTON"`.
+  - Khi đang `ALARM_FIRE` do cảm biến (hoặc vẫn còn lửa thật): giữ 5s sẽ tắt đồng thời **cả bơm và còi** (`manualPumpStopped = true`, `alarmSilenced = true`).
+  - Khi đang `ALARM_GAS`: giữ 5s chỉ tắt còi, máy bơm vẫn giữ khóa cứng `OFF`.
+- **Nút Cấu hình Wi-Fi (`GPIO33`, `PIN_WIFI_BTN`):** Mức thấp tích cực nối `GND`, chống dội 50 ms; **nhấn giữ 5s ở trạng thái `NORMAL`** để mở lại điểm phát Wi-Fi cấu hình không chặn `WiFiManager` (`FireDetector-Setup`).
+- **Lệnh tắt còi từ xa (`SILENCE_ALARM`):** Đặt `alarm_silenced = true` (chỉ tắt còi; LED và máy bơm giữ nguyên). Tự động mở lại còi nếu sự cố leo thang hoặc khi trở về `NORMAL`.
 
 ---
 
-## 4. Configurable Parameters & Hardware Safety
+## 4. Tham số cấu hình & Quy tắc an toàn phần cứng
 
-### 4.1. Parameters & Safe Validation Ranges
+### 4.1. Các tham số cấu hình từ xa và biên kiểm tra an toàn
 
-| Parameter               | Default | Valid Range  | Description                                               |
-| :---------------------- | :-----: | :----------: | :-------------------------------------------------------- |
-| `flame_trigger_level`   | `2500`  | `500 – 4000` | Flame ADC threshold (`4095 - raw` normalized)             |
-| `gas_threshold`         | `2200`  | `300 – 4000` | MQ-6 gas ADC threshold                                    |
-| `confirm_cycles_n`      |   `5`   |   `3 – 20`   | Consecutive seconds required to confirm `ALARM_*`         |
-| `max_pump_duration_sec` |  `60`   |  `5 – 300`   | Max continuous auto-pump runtime before protective cutoff |
-| `pump_hold_sec`         |   `5`   |   `0 – 60`   | Extra seconds to keep pumping after flame clears          |
+| Tham số | Mặc định | Miền hợp lệ | Mô tả |
+| :--- | :---: | :---: | :--- |
+| `flame_trigger_level` | `2500` | `500 – 4000` | Ngưỡng lửa ADC (đã chuẩn hóa `4095 - raw`) |
+| `gas_threshold` | `2200` | `300 – 4000` | Ngưỡng khí gas `MQ-6` ADC |
+| `confirm_cycles_n` | `5` | `3 – 20` | Số giây liên tiếp vượt ngưỡng để xác nhận `ALARM_*` |
+| `max_pump_duration_sec` | `60` | `5 – 300` | Thời gian chạy tối đa liên tục của bơm tự động trước khi ngắt bảo vệ |
+| `pump_hold_sec` | `5` | `0 – 60` | Số giây giữ bơm thêm sau khi lửa đã tắt để dập tàn lửa |
 
-Fixed constants: `SAMPLE_INTERVAL_MS = 1000`, `WARN_CYCLES = 3`, `CLEAR_CYCLES = 5`, `MQ_WARMUP_SEC = 60`, `BUTTON_DEBOUNCE_MS = 50`, `WATCHDOG_TIMEOUT_SEC = 10`.
+Các hằng số cố định: `SAMPLE_INTERVAL_MS = 1000`, `WARN_CYCLES = 3`, `CLEAR_CYCLES = 5`, `MQ_WARMUP_SEC = 60`, `BUTTON_DEBOUNCE_MS = 50`, `WATCHDOG_TIMEOUT_SEC = 10`.
 
-### 4.2. Mandatory Hardware Safety Rules & GPIO Pinout
+### 4.2. Quy tắc an toàn phần cứng bắt buộc & Bảng chân GPIO
 
-1. **Fail-Safe Boot:** Very first lines of `setup()` MUST drive `GPIO26` (Pump), `GPIO27` (Buzzer), and `GPIO25` (LED) to `OFF` before doing anything else. Never restore pump-ON state from NVS after reboot.
-2. **Hardware Watchdog:** Enable 10-second ESP32 Task Watchdog Timer so any firmware hang resets cleanly into safe OFF state.
-3. **ADC1 Only & Power Isolation:** Wire all analog sensors exclusively to `ADC1` (`GPIO32–GPIO39`, never `ADC2` which conflicts with WiFi). Step `5V` MQ-6 `AO` pin down to `<= 3.3V` via resistive divider (`10kΩ + 20kΩ`). Power the DC water pump from a **separate 5–12V supply** (common `GND` only, with `1N4007` flyback diode across pump terminals).
+1. **Khởi động an toàn (Fail-Safe Boot):** Những dòng đầu tiên của `setup()` PHẢI kéo `GPIO26` (Bơm), `GPIO27` (Còi) và `GPIO25` (LED) về `OFF` trước khi làm bất kỳ việc gì khác. Tuyệt đối không khôi phục trạng thái bơm đang bật từ NVS sau khi reset.
+2. **Watchdog phần cứng:** Kích hoạt ESP32 Task Watchdog Timer **10 giây** để nếu firmware bị treo sẽ tự khởi động lại về trạng thái `OFF` an toàn.
+3. **Chỉ dùng `ADC1` & Cách ly nguồn:** Chỉ đấu cảm biến tương tự vào nhóm chân `ADC1` (`GPIO32–GPIO39`; không dùng `ADC2` vì xung đột khi bật Wi-Fi). Giảm áp chân `AO` `5V` của `MQ-6` xuống `<= 3.3V` qua cầu chia áp (`10kΩ + 20kΩ`). Cấp nguồn riêng **5–12V** cho máy bơm DC (chỉ nối chung `GND` và mắc diode chống xung ngược `1N4007` song song hai cực bơm).
 
-| Function                    | ESP32-DevKit Pin  | Mode           | Notes                                                       |
-| :-------------------------- | :---------------: | :------------- | :---------------------------------------------------------- |
-| Flame Sensor (`AO`)         |     `GPIO34`      | `INPUT` (ADC1) | Input-only; powered at `3.3V`, active-low inverted in code  |
-| MQ-6 Gas Sensor (`AO`)      |     `GPIO32`      | `INPUT` (ADC1) | Feed via `<= 3.3V` voltage divider                          |
-| DHT11 Temp & Humidity       |     `GPIO4`       | 1-Wire Digital | Powered at `3.3V`; sampled every `2s` (ambient monitoring only) |
-| Water Pump Relay            |     `GPIO26`      | `OUTPUT`       | Glitch-free boot pin + external `10kΩ` pull resistor to OFF |
-| Audible Buzzer              |     `GPIO27`      | `OUTPUT`       | Drive via NPN/MOSFET transistor                             |
-| Warning Status LED          |     `GPIO25`      | `OUTPUT`       | Series `220Ω–330Ω` resistor                                 |
-| System / Network LED        |     `GPIO2`       | `OUTPUT`       | Built-in blue LED (AP / Warmup / Offline / Online indicator)|
-| WiFi Setup Pushbutton       |     `GPIO33`      | `INPUT_PULLUP` | Active `LOW` to `GND`; hold 5s in `NORMAL` to open AP       |
-| Manual Fire / Stop Button   |     `GPIO14`      | `INPUT_PULLUP` | Active `LOW` to `GND`; hold 5s to activate/stop alarm+pump  |
+| Chức năng | Chân ESP32-DevKit | Chế độ | Ghi chú đấu nối |
+| :--- | :---: | :--- | :--- |
+| Cảm biến lửa IR (`AO`) | `GPIO34` | `INPUT` (ADC1) | Chân chỉ nhận đầu vào; cấp nguồn `3.3V`, đảo ngược giá trị trong code |
+| Cảm biến khí gas MQ-6 (`AO`) | `GPIO32` | `INPUT` (ADC1) | Qua cầu chia áp `10kΩ + 20kΩ` để điện áp `<= 3.3V` |
+| Cảm biến DHT11 (Nhiệt/Ẩm) | `GPIO4` | Số 1 dây | Cấp nguồn `3.3V`; đọc mỗi `2s` (chỉ giám sát môi trường) |
+| Relay máy bơm nước | `GPIO26` | `OUTPUT` | Chân khởi động không xung giả + điện trở kéo `10kΩ` về mức TẮT |
+| Còi báo động (Buzzer) | `GPIO27` | `OUTPUT` | Kích qua transistor NPN / MOSFET |
+| LED cảnh báo trạng thái | `GPIO25` | `OUTPUT` | Mắc nối tiếp điện trở hạn dòng `220Ω–330Ω` |
+| LED hệ thống / mạng | `GPIO2` | `OUTPUT` | LED xanh tích hợp trên bo mạch (báo AP / Warmup / Offline / Online) |
+| Nút cấu hình Wi-Fi | `GPIO33` | `INPUT_PULLUP` | Mức thấp tích cực nối `GND`; giữ 5s ở `NORMAL` để mở AP |
+| Nút báo cháy / dừng khẩn cấp | `GPIO14` | `INPUT_PULLUP` | Mức thấp tích cực nối `GND`; giữ 5s để kích hoạt hoặc dừng báo động + bơm |

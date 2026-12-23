@@ -1,0 +1,970 @@
+{
+  "info": {
+    "_postman_id": "a9f4c210-7b3d-4e51-8c1a-2d9f8e7a6b01",
+    "name": "Fire Detector v2 API",
+    "description": "Bộ sưu tập kiểm thử REST API đầy đủ cho hệ thống Fire Detector v2. Bao gồm 22 endpoint chính thức (Health, Auth/JWT/Refresh Cookie, FCM Tokens, Status, Sensor Readings, Incidents, Remote Commands, Devices & Threshold Config, Users RBAC) và các kịch bản kiểm thử tiêu cực (401/403/400).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{access_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "1. Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 503', function () {",
+                  "  pm.expect([200, 503]).to.include(pm.response.code);",
+                  "});",
+                  "pm.test('Response contains db and mqtt status', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('db');",
+                  "  pm.expect(json).to.have.property('mqtt');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Auth & Profile",
+      "item": [
+        {
+          "name": "Login (ADMIN)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns JWT token and user profile', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('token').that.is.a('string');",
+                  "  pm.expect(json).to.have.property('user');",
+                  "  pm.expect(json.user.role).to.eql('ADMIN');",
+                  "  pm.environment.set('access_token', json.token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{admin_username}}\",\n  \"password\": \"{{admin_password}}\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login"
+          }
+        },
+        {
+          "name": "Refresh Access Token (HttpOnly Cookie)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns rotated access token', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('token').that.is.a('string');",
+                  "  pm.environment.set('access_token', json.token);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/auth/refresh"
+          }
+        },
+        {
+          "name": "Get Current User Profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Profile contains expected fields', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.all.keys('user_id', 'username', 'full_name', 'role', 'created_at');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/auth/me"
+          }
+        },
+        {
+          "name": "Update Current User Profile",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Updated full_name returned', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.full_name).to.eql('System Administrator');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"System Administrator\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/me"
+          }
+        },
+        {
+          "name": "Change Password (Manual Test)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 400 (if password unchanged)', function () {",
+                  "  pm.expect([200, 400]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{admin_password}}\",\n  \"new_password\": \"newAdminPass123\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/change-password",
+            "description": "Đổi mật khẩu tài khoản hiện tại. Lưu ý: nếu chạy thành công, cần cập nhật lại biến admin_password trong environment."
+          }
+        },
+        {
+          "name": "Logout (Revoke Refresh Cookie)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 204 No Content', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [],
+            "url": "{{base_url}}/api/auth/logout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. FCM Web Push Tokens",
+      "item": [
+        {
+          "name": "Register FCM Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns ok: true', function () {",
+                  "  pm.expect(pm.response.json().ok).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{fcm_test_token}}\",\n  \"device_label\": \"Postman Test Browser\"\n}"
+            },
+            "url": "{{base_url}}/api/fcm-tokens"
+          }
+        },
+        {
+          "name": "Revoke FCM Token",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 204 No Content', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{fcm_test_token}}\"\n}"
+            },
+            "url": "{{base_url}}/api/fcm-tokens"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Monitoring (Status, Telemetry, Incidents)",
+      "item": [
+        {
+          "name": "Get Live System Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns devices and open_incidents arrays', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.devices).to.be.an('array');",
+                  "  pm.expect(json.open_incidents).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/status"
+          }
+        },
+        {
+          "name": "Get Device Sensor Readings",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns device_id and points array', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.device_id).to.eql(pm.environment.get('device_id'));",
+                  "  pm.expect(json.points).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/devices/{{device_id}}/readings?limit=60",
+              "host": ["{{base_url}}"],
+              "path": ["api", "devices", "{{device_id}}", "readings"],
+              "query": [
+                { "key": "limit", "value": "60" },
+                { "key": "from", "value": "", "disabled": true },
+                { "key": "to", "value": "", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "List Incidents (Paginated)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns paginated items', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.items).to.be.an('array');",
+                  "  pm.expect(json).to.have.property('total');",
+                  "  if (json.items.length > 0) {",
+                  "    pm.environment.set('incident_id', String(json.items[0].incident_id));",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/incidents?page=1&page_size=10",
+              "host": ["{{base_url}}"],
+              "path": ["api", "incidents"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "page_size", "value": "10" },
+                {
+                  "key": "device_id",
+                  "value": "{{device_id}}",
+                  "disabled": true
+                },
+                { "key": "status", "value": "OPEN", "disabled": true },
+                { "key": "incident_type", "value": "FIRE", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Incident Detail",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 404 (if no incidents yet)', function () {",
+                  "  pm.expect([200, 404]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 200) {",
+                  "  pm.test('Contains incident and commands', function () {",
+                  "    const json = pm.response.json();",
+                  "    pm.expect(json).to.have.property('incident');",
+                  "    pm.expect(json.commands).to.be.an('array');",
+                  "  });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/incidents/{{incident_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Remote Control Commands",
+      "item": [
+        {
+          "name": "Issue PUMP_ON Command (15s)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202 Accepted (online) or 409 Conflict (offline/pending)', function () {",
+                  "  pm.expect([202, 409]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 202) {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.status).to.eql('PENDING');",
+                  "  pm.environment.set('command_id', String(json.command_id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_type\": \"PUMP_ON\",\n  \"duration_sec\": 15\n}"
+            },
+            "url": "{{base_url}}/api/devices/{{device_id}}/commands"
+          }
+        },
+        {
+          "name": "Issue PUMP_OFF Command",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202 Accepted or 409 Conflict', function () {",
+                  "  pm.expect([202, 409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_type\": \"PUMP_OFF\"\n}"
+            },
+            "url": "{{base_url}}/api/devices/{{device_id}}/commands"
+          }
+        },
+        {
+          "name": "Issue SILENCE_ALARM Command",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 202 Accepted or 409 Conflict', function () {",
+                  "  pm.expect([202, 409]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"command_type\": \"SILENCE_ALARM\"\n}"
+            },
+            "url": "{{base_url}}/api/devices/{{device_id}}/commands"
+          }
+        },
+        {
+          "name": "List Commands Audit Log",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns paginated commands', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.items).to.be.an('array');",
+                  "  if (json.items.length > 0) {",
+                  "    pm.environment.set('command_id', String(json.items[0].command_id));",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/commands?page=1&page_size=15",
+              "host": ["{{base_url}}"],
+              "path": ["api", "commands"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "page_size", "value": "15" },
+                {
+                  "key": "device_id",
+                  "value": "{{device_id}}",
+                  "disabled": true
+                },
+                { "key": "command_type", "value": "PUMP_ON", "disabled": true },
+                { "key": "status", "value": "EXECUTED", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get Command Status by ID",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 or 404 (if no commands yet)', function () {",
+                  "  pm.expect([200, 404]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/commands/{{command_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Devices & Threshold Config (ADMIN)",
+      "item": [
+        {
+          "name": "List Devices",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns paginated device items', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.items).to.be.an('array');",
+                  "  pm.expect(json).to.have.property('total');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/devices?page=1&page_size=15",
+              "host": ["{{base_url}}"],
+              "path": ["api", "devices"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "page_size", "value": "15" },
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "status", "value": "ONLINE", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Controller Device",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created or 409 Conflict (already exists)', function () {",
+                  "  pm.expect([201, 409]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.device_type).to.eql('CONTROLLER');",
+                  "  pm.expect(json).to.not.have.property('api_token');",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"{{test_device_id}}\",\n  \"device_type\": \"CONTROLLER\",\n  \"device_name\": \"Postman Test Controller\",\n  \"zone_code\": \"zone-test\"\n}"
+            },
+            "url": "{{base_url}}/api/devices"
+          }
+        },
+        {
+          "name": "Update Device Name & Zone",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Updated fields persisted', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.device_name).to.eql('Postman Updated Controller');",
+                  "  pm.expect(json.zone_code).to.eql('zone-02');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_name\": \"Postman Updated Controller\",\n  \"zone_code\": \"zone-02\"\n}"
+            },
+            "url": "{{base_url}}/api/devices/{{test_device_id}}"
+          }
+        },
+        {
+          "name": "Get Device Threshold Config",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Config has all 5 threshold/timer parameters', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.include.keys(",
+                  "    'flame_trigger_level',",
+                  "    'gas_threshold',",
+                  "    'confirm_cycles_n',",
+                  "    'max_pump_duration_sec',",
+                  "    'pump_hold_sec'",
+                  "  );",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/devices/{{test_device_id}}/config"
+          }
+        },
+        {
+          "name": "Update Device Threshold Config (Retained MQTT)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns updated thresholds and mqtt_published flag', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.flame_trigger_level).to.eql(2600);",
+                  "  pm.expect(json).to.have.property('mqtt_published').that.is.a('boolean');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flame_trigger_level\": 2600,\n  \"gas_threshold\": 2300,\n  \"confirm_cycles_n\": 5,\n  \"max_pump_duration_sec\": 60,\n  \"pump_hold_sec\": 5\n}"
+            },
+            "url": "{{base_url}}/api/devices/{{test_device_id}}/config"
+          }
+        },
+        {
+          "name": "Delete Test Device",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 204 No Content', function () {",
+                  "  pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{base_url}}/api/devices/{{test_device_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Users Management (ADMIN)",
+      "item": [
+        {
+          "name": "List Users",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Returns paginated user list without password_hash', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.items).to.be.an('array');",
+                  "  if (json.items.length > 0) {",
+                  "    pm.expect(json.items[0]).to.not.have.property('password_hash');",
+                  "  }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/users?page=1&page_size=15",
+              "host": ["{{base_url}}"],
+              "path": ["api", "users"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "page_size", "value": "15" },
+                { "key": "search", "value": "", "disabled": true },
+                { "key": "role", "value": "OPERATOR", "disabled": true },
+                { "key": "is_active", "value": "true", "disabled": true }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create OPERATOR User",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created or 409 Conflict (already exists)', function () {",
+                  "  pm.expect([201, 409]).to.include(pm.response.code);",
+                  "});",
+                  "if (pm.response.code === 201) {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.role).to.eql('OPERATOR');",
+                  "  pm.environment.set('created_user_id', String(json.user_id));",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{operator_username}}\",\n  \"password\": \"{{operator_password}}\",\n  \"full_name\": \"Lab Operator Test\",\n  \"role\": \"OPERATOR\"\n}"
+            },
+            "url": "{{base_url}}/api/users"
+          }
+        },
+        {
+          "name": "Update User Role / Active Status",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('User role/is_active updated', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.is_active).to.eql(true);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"OPERATOR\",\n  \"is_active\": true\n}"
+            },
+            "url": "{{base_url}}/api/users/{{created_user_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "8. Security & Negative Tests (401 / 403 / 400)",
+      "item": [
+        {
+          "name": "Unauthenticated Request -> 401",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test('Error matches canonical format', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json).to.have.property('error');",
+                  "  pm.expect(json.error).to.have.all.keys('code', 'message');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/status"
+          }
+        },
+        {
+          "name": "Invalid Threshold Out-of-Bounds -> 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 400 Bad Request', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"flame_trigger_level\": 100,\n  \"gas_threshold\": 2200,\n  \"confirm_cycles_n\": 5,\n  \"max_pump_duration_sec\": 60,\n  \"pump_hold_sec\": 5\n}"
+            },
+            "url": "{{base_url}}/api/devices/{{device_id}}/config"
+          }
+        },
+        {
+          "name": "Login as OPERATOR (for RBAC Test)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "const json = pm.response.json();",
+                  "pm.environment.set('operator_token', json.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{operator_username}}\",\n  \"password\": \"{{operator_password}}\"\n}"
+            },
+            "url": "{{base_url}}/api/auth/login"
+          }
+        },
+        {
+          "name": "OPERATOR Calls ADMIN Endpoint (/api/users) -> 403",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 403 Forbidden', function () {",
+                  "  pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test('Error payload has code & message', function () {",
+                  "  const json = pm.response.json();",
+                  "  pm.expect(json.error).to.have.property('code');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{operator_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": "{{base_url}}/api/users"
+          }
+        }
+      ]
+    }
+  ]
+}

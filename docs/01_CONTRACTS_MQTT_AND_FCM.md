@@ -1,21 +1,21 @@
-# 01. CONNECTION PROTOCOLS, MQTT CONTRACTS & FCM NOTIFICATION WORKFLOW
+# 01. GIAO THỨC KẾT NỐI, HỢP ĐỒNG MQTT & LUỒNG THÔNG BÁO FCM
 
-_(Streamlined MQTT & FCM Contracts - see overview in `docs/00_OVERVIEW.md`)_
+_(Đặc tả hợp đồng MQTT & FCM tinh gọn — xem tổng quan hệ thống tại `docs/00_OVERVIEW.md`)_
 
 ---
 
-## 1. Communication Protocol Matrix
+## 1. Ma trận giao thức truyền thông
 
-| Connection                     | Protocol                                       | Direction               | Authentication                                                                                 |
-| :----------------------------- | :--------------------------------------------- | :---------------------- | :--------------------------------------------------------------------------------------------- |
-| `ESP32-DevKit` ↔ `Mosquitto`   | MQTTS 3.1.1 / TLS 1.2 + mTLS (TCP `:8883` LAN) | Bidirectional (Pub/Sub) | X.509 Client Cert (`CN` = `device_id`, e.g. `dk-01`) + `use_identity_as_username` + `acl_file` |
-| `Backend` ↔ `Mosquitto`        | MQTT 3.1.1 (TCP `127.0.0.1:1883` localhost)    | Bidirectional           | Dedicated `backend` user in Mosquitto `password_file` and `acl_file` (loopback only)           |
-| `React PWA` ↔ `Backend`        | HTTPS REST JSON (Tunnel / LAN)                 | Client → Server         | `Authorization: Bearer <jwt>`                                                                  |
-| `Backend` → `FCM HTTP v1 API`  | HTTPS (`fcm.googleapis.com:443`)               | Backend → Cloud         | Firebase Admin SDK (Service Account JSON)                                                      |
+| Kết nối | Giao thức | Chiều truyền | Cơ chế xác thực |
+| :--- | :--- | :--- | :--- |
+| `ESP32-DevKit` ↔ `Mosquitto` | MQTTS 3.1.1 / TLS 1.2 + mTLS (TCP `:8883` LAN) | Hai chiều (Pub/Sub) | Chứng thư X.509 Client (`CN` = `device_id`, ví dụ `dk-01`) + `use_identity_as_username` + `acl_file` |
+| `Backend` ↔ `Mosquitto` | MQTT 3.1.1 (TCP `127.0.0.1:1883` hoặc mạng Docker nội bộ `mosquitto:1883`) | Hai chiều | Tài khoản `backend` riêng trong `password_file` và `acl_file` của Mosquitto (chỉ mở nội bộ) |
+| `React PWA` ↔ `Backend` | HTTP/HTTPS REST JSON (Nginx proxy `/api/*` hoặc Tunnel) | Client → Server | `Authorization: Bearer <jwt>` + Rotating `HttpOnly` Refresh Cookie |
+| `Backend` → `FCM HTTP v1 API` | HTTPS (`fcm.googleapis.com:443`) | Backend → Cloud | Firebase Admin SDK (Service Account JSON) |
 
-### Mosquitto `acl_file`
+### Quy tắc phân quyền Mosquitto `acl_file`
 
-Each device's `device_id` MUST match its MQTT `username`. Backend MUST always extract `device_id` from the MQTT topic (`fire/{device_id}/...`), never trusting payload fields.
+Mỗi thiết bị phải có `device_id` trùng khớp tuyệt đối với MQTT `username` (lấy từ trường `CN` của chứng thư X.509). Backend **LUÔN** trích xuất `device_id` từ đường dẫn MQTT topic (`fire/{device_id}/...`), tuyệt đối không tin vào trường định danh nằm trong payload.
 
 ```text
 user backend
@@ -36,27 +36,27 @@ pattern read  fire/%u/config
 
 ---
 
-## 2. MQTT Topics & Session Rules
+## 2. Danh sách MQTT Topic & Quy tắc phiên làm việc
 
-| Topic                 | Direction        | QoS | Retained | Purpose                                                              |
-| :-------------------- | :--------------- | :-: | :------: | :------------------------------------------------------------------- |
-| `fire/{id}/telemetry` | DevKit → Backend |  0  |    No    | Periodic/immediate sensor readings and actuator states               |
-| `fire/{id}/event`     | DevKit → Backend |  1  |    No    | Immediate notification whenever `system_state` transitions           |
-| `fire/{id}/status`    | DevKit → Backend |  1  | **Yes**  | Device connectivity (`online: true` heartbeat & LWT `online: false`) |
-| `fire/{id}/cmd`       | Backend → DevKit |  1  |    No    | Remote control command (`PUMP_ON`, `PUMP_OFF`, `SILENCE_ALARM`)      |
-| `fire/{id}/cmd/ack`   | DevKit → Backend |  1  |    No    | Immediate execution or rejection result for a remote command         |
-| `fire/{id}/config`    | Backend → DevKit |  1  | **Yes**  | Threshold & pump timing configuration synced to ESP32                |
+| Topic | Chiều truyền | QoS | Retained | Mục đích |
+| :--- | :--- | :-: | :------: | :--- |
+| `fire/{id}/telemetry` | DevKit → Backend | 0 | Không | Dữ liệu cảm biến và trạng thái cơ cấu chấp hành định kỳ / tức thì |
+| `fire/{id}/event` | DevKit → Backend | 1 | Không | Thông báo tức thì mỗi khi `system_state` chuyển trạng thái |
+| `fire/{id}/status` | DevKit → Backend | 1 | **Có** | Trạng thái kết nối (`online: true` heartbeat & LWT `online: false`) |
+| `fire/{id}/cmd` | Backend → DevKit | 1 | Không | Lệnh điều khiển từ xa (`PUMP_ON`, `PUMP_OFF`, `SILENCE_ALARM`) |
+| `fire/{id}/cmd/ack` | DevKit → Backend | 1 | Không | Kết quả thực thi hoặc từ chối lệnh điều khiển từ xa |
+| `fire/{id}/config` | Backend → DevKit | 1 | **Có** | Đồng bộ ngưỡng cảm biến & thời gian bơm xuống ESP32 |
 
-- **ESP32 MQTT Session:** Connect with `clean_session = true`, `keepalive = 30s`, and LWT on `fire/{id}/status` with payload `{"v":1,"online":false}` (`QoS 1`, `retain = true`). Reconnect non-blockingly every 5 seconds when WiFi/MQTT is down so the 1-second local safety loop is NEVER blocked.
-- **Retained Status Rule on Backend:** When Backend restarts, Mosquitto delivers retained `fire/+/status` messages with `packet.retain == true`. Backend MUST NOT update `last_seen_at` when `retain == true && online == true` (only live packets refresh `last_seen_at`).
+- **Phiên MQTT trên ESP32:** Kết nối với `clean_session = true`, `keepalive = 30s`, và LWT trên `fire/{id}/status` với payload `{"v":1,"online":false}` (`QoS 1`, `retain = true`). Kết nối lại không chặn (non-blocking) mỗi 5 giây khi mất Wi-Fi/MQTT để vòng lặp an toàn 1 giây không bao giờ bị treo.
+- **Quy tắc xử lý bản tin `status` Retained trên Backend:** Khi Backend khởi động lại, Mosquitto sẽ phát lại các bản tin `fire/+/status` có cờ `packet.retain == true`. Backend **KHÔNG ĐƯỢC** cập nhật `last_seen_at` khi `retain == true && online == true` (chỉ bản tin trực tiếp mới làm mới `last_seen_at`).
 
 ---
 
-## 3. Canonical JSON Payloads (`v: 1`)
+## 3. Cấu trúc JSON chuẩn (`v: 1`)
 
 ### 3.1. `telemetry` (`fire/{id}/telemetry`)
 
-Published every **5 seconds** in `NORMAL`, every **1 second** during `WARNING` / `ALARM_*`, and **immediately** whenever `system_state`, `pump_on`, or `alarm_on` changes:
+Gửi mỗi **5 giây** ở trạng thái `NORMAL`, mỗi **1 giây** khi ở `WARNING` / `ALARM_*`, và gửi **ngay lập tức** mỗi khi `system_state`, `pump_on`, hoặc `alarm_on` thay đổi:
 
 ```json
 {
@@ -74,14 +74,14 @@ Published every **5 seconds** in `NORMAL`, every **1 second** during `WARNING` /
 }
 ```
 
-- `flame`, `gas`: integers `0..4095` (higher = higher hazard).
-- `temperature` (°C) and `humidity` (%RH): optional numbers from DHT11 (`null` if read fails; purely ambient monitoring — never triggers alarms).
+- `flame`, `gas`: số nguyên `0..4095` (giá trị càng cao = mức độ nguy hiểm càng lớn).
+- `temperature` (°C) và `humidity` (%RH): số thực tùy chọn từ `DHT11` (`null` nếu đọc lỗi; chỉ để theo dõi môi trường — không kích hoạt báo động).
 - `system_state`: `"NORMAL"` | `"WARNING"` | `"ALARM_GAS"` | `"ALARM_FIRE"`.
-- `pump_on`, `alarm_on`, `mq_warmup`, `pump_limit`, `manual_alarm`: booleans (`pump_limit` is `true` if auto-pump hit `max_pump_duration_sec` cutoff during the current fire; `manual_alarm` is `true` while latched by the physical `GPIO14` button).
+- `pump_on`, `alarm_on`, `mq_warmup`, `pump_limit`, `manual_alarm`: giá trị boolean (`pump_limit = true` khi bơm tự động đã chạm ngưỡng bảo vệ `max_pump_duration_sec` trong sự cố hiện tại; `manual_alarm = true` khi đang chốt báo cháy thủ công qua nút cứng `GPIO14`).
 
 ### 3.2. `event` (`fire/{id}/event`, QoS 1)
 
-Published immediately whenever `system_state` transitions (e.g., `NORMAL` → `ALARM_FIRE`, `WARNING` → `ALARM_GAS`, `ALARM_FIRE` → `NORMAL`):
+Gửi ngay lập tức mỗi khi `system_state` chuyển đổi (ví dụ `NORMAL` → `ALARM_FIRE`, `WARNING` → `ALARM_GAS`, `ALARM_FIRE` → `NORMAL`):
 
 ```json
 {
@@ -94,22 +94,22 @@ Published immediately whenever `system_state` transitions (e.g., `NORMAL` → `A
 }
 ```
 
-- `trigger_source` (optional, default `"SENSOR"`): `"SENSOR"` | `"MANUAL_BUTTON"` (when triggered or cleared via the `GPIO14` 5s hold button).
+- `trigger_source` (tùy chọn, mặc định `"SENSOR"`): `"SENSOR"` | `"MANUAL_BUTTON"` (khi kích hoạt hoặc hủy chốt bằng nút cứng `GPIO14` giữ 5 giây).
 
-- **Backend Incident Handling on `event`:**
-  - When `system_state` enters `WARNING`, `ALARM_GAS`, or `ALARM_FIRE` and the device has no `OPEN` incident: Backend inserts a new `OPEN` row in `incidents` (`started_at = NOW()`, `incident_type = 'GAS_LEAK'` if `ALARM_GAS` or `WARNING`, else `'FIRE'`; `severity = 'WARNING'` or `'ALARM'`).
-  - When an existing `OPEN` incident escalates (`WARNING` → `ALARM_*` or `ALARM_GAS` → `ALARM_FIRE`): Backend updates `severity = 'ALARM'` (and upgrades `incident_type` to `'FIRE'` if `ALARM_FIRE`, never downgrading `'FIRE'` to `'GAS_LEAK'`).
-  - While an incident is `OPEN`, Backend updates `peak_flame`, `peak_gas`, and `pump_activated` from incoming `event` and `telemetry` packets.
-  - When `system_state` returns to `"NORMAL"`: Backend closes the `OPEN` incident (`status = 'CLOSED'`, `closed_at = NOW()`).
+- **Quy tắc quản lý sự cố (`incidents`) trên Backend khi nhận `event`:**
+  - Khi `system_state` chuyển vào `WARNING`, `ALARM_GAS`, hoặc `ALARM_FIRE` và thiết bị chưa có sự cố `OPEN`: Backend tạo mới 1 bản ghi `OPEN` trong `incidents` (`started_at = NOW()`, `incident_type = 'GAS_LEAK'` nếu là `ALARM_GAS` hoặc `WARNING`, ngược lại `'FIRE'`; `severity = 'WARNING'` hoặc `'ALARM'`).
+  - Khi sự cố đang `OPEN` leo thang (`WARNING` → `ALARM_*` hoặc `ALARM_GAS` → `ALARM_FIRE`): Backend nâng `severity = 'ALARM'` (và nâng `incident_type` thành `'FIRE'` nếu là `ALARM_FIRE`, tuyệt đối không hạ cấp từ `'FIRE'` xuống `'GAS_LEAK'`).
+  - Trong thời gian sự cố đang `OPEN`, Backend liên tục cập nhật `peak_flame`, `peak_gas`, và `pump_activated` từ các bản tin `event` và `telemetry` đến.
+  - Khi `system_state` trở về `"NORMAL"`: Backend đóng sự cố `OPEN` (`status = 'CLOSED'`, `closed_at = NOW()`).
 
 ### 3.3. `status` (`fire/{id}/status`, Retained)
 
-- Live heartbeat (on connect + every 30s): `{"v":1,"online":true,"fw":"1.0.0","rssi":-60}`
-- Broker LWT on disconnect: `{"v":1,"online":false}`
+- Bản tin sống (khi vừa kết nối + mỗi 30s): `{"v":1,"online":true,"fw":"1.0.0","rssi":-60}`
+- Bản tin LWT do Broker phát khi thiết bị mất kết nối đột ngột: `{"v":1,"online":false}`
 
 ### 3.4. `cmd` (`fire/{id}/cmd`) & `cmd/ack` (`fire/{id}/cmd/ack`)
 
-Command sent by Backend:
+Lệnh do Backend gửi xuống thiết bị:
 
 ```json
 {
@@ -120,9 +120,9 @@ Command sent by Backend:
 }
 ```
 
-- `command_type`: `"PUMP_ON"` | `"PUMP_OFF"` | `"SILENCE_ALARM"`. (`duration_sec` is `1..60` for `PUMP_ON`, omitted or `0` otherwise.)
+- `command_type`: `"PUMP_ON"` | `"PUMP_OFF"` | `"SILENCE_ALARM"`. (`duration_sec` nhận giá trị `1..60` khi là `PUMP_ON`, bỏ qua hoặc `0` với các lệnh khác.)
 
-Acknowledgment returned immediately by ESP32:
+Phản hồi xác nhận do ESP32 gửi ngay lập tức:
 
 ```json
 {
@@ -136,11 +136,11 @@ Acknowledgment returned immediately by ESP32:
 ```
 
 - `result`: `"EXECUTED"` | `"REJECTED"`.
-- `reject_reason`: `null` when `EXECUTED`; `"GAS_HAZARD"` | `"PUMP_LIMIT"` | `"NOT_IN_ALARM"` | `"INVALID"` when `REJECTED`.
+- `reject_reason`: `null` khi `EXECUTED`; `"GAS_HAZARD"` | `"PUMP_LIMIT"` | `"NOT_IN_ALARM"` | `"INVALID"` khi `REJECTED`.
 
 ### 3.5. `config` (`fire/{id}/config`, Retained)
 
-Published as a retained message by Backend whenever an `ADMIN` updates thresholds/timers; ESP32 validates bounds, applies immediately, and saves to `Preferences` (NVS):
+Được Backend phát dạng bản tin retained mỗi khi `ADMIN` cập nhật ngưỡng/thời gian bơm; ESP32 kiểm tra biên an toàn, áp dụng ngay lập tức và lưu vào `Preferences` (NVS):
 
 ```json
 {
@@ -155,17 +155,17 @@ Published as a retained message by Backend whenever an `ADMIN` updates threshold
 
 ---
 
-## 4. Direct FCM HTTP v1 Notification Workflow
+## 4. Luồng gửi thông báo đẩy FCM HTTP v1 trực tiếp
 
-Instead of a complex database outbox queue, Backend dispatches Web Push notifications **directly and asynchronously** via `firebase-admin` (`messaging().sendEachForMulticast()`) on meaningful incident transitions:
+Thay vì xây dựng hàng đợi outbox phức tạp trong CSDL, Backend gửi thông báo đẩy Web Push **trực tiếp và bất đồng bộ** qua `firebase-admin` (`messaging().sendEachForMulticast()`) đúng tại các điểm chuyển trạng thái quan trọng:
 
-| Notification `kind`   | Trigger Condition on Backend                                | Recipients                   | Click Target (`data.url`)  |
-| :-------------------- | :---------------------------------------------------------- | :--------------------------- | :------------------------- |
-| `INCIDENT_WARNING`    | New incident opened at `severity = 'WARNING'`               | All active users' FCM tokens | `/incidents/{incident_id}` |
-| `INCIDENT_ALARM_FIRE` | Incident enters `ALARM_FIRE` (once per incident fire alarm) | All active users' FCM tokens | `/incidents/{incident_id}` |
-| `INCIDENT_ALARM_GAS`  | Incident enters `ALARM_GAS` (once per incident gas alarm)   | All active users' FCM tokens | `/incidents/{incident_id}` |
-| `INCIDENT_CLOSED`     | Open incident transitions to `CLOSED`                       | All active users' FCM tokens | `/incidents/{incident_id}` |
-| `DEVICE_OFFLINE`      | Device transitions from `ONLINE` to `OFFLINE`               | Active `ADMIN` FCM tokens    | `/devices`                 |
+| Loại thông báo (`kind`) | Điều kiện kích hoạt trên Backend | Người nhận | Đường dẫn khi chạm (`data.url`) |
+| :--- | :--- | :--- | :--- |
+| `INCIDENT_WARNING` | Mở sự cố mới ở mức `severity = 'WARNING'` | Toàn bộ FCM token đang hoạt động | `/incidents/{incident_id}` |
+| `INCIDENT_ALARM_FIRE` | Sự cố bước vào `ALARM_FIRE` (chỉ gửi 1 lần cho mỗi sự cố cháy) | Toàn bộ FCM token đang hoạt động | `/incidents/{incident_id}` |
+| `INCIDENT_ALARM_GAS` | Sự cố bước vào `ALARM_GAS` (chỉ gửi 1 lần cho mỗi sự cố gas) | Toàn bộ FCM token đang hoạt động | `/incidents/{incident_id}` |
+| `INCIDENT_CLOSED` | Sự cố đang mở chuyển sang `CLOSED` | Toàn bộ FCM token đang hoạt động | `/incidents/{incident_id}` |
+| `DEVICE_OFFLINE` | Thiết bị chuyển từ `ONLINE` sang `OFFLINE` | Các FCM token của `ADMIN` | `/devices` |
 
-- **No Spam Guarantee:** Push notifications are triggered **only on state transitions** (never on periodic 1s/5s `telemetry`), so sustained high sensor readings send **exactly 1 alarm push**.
-- **Dead Token Cleanup:** If FCM returns `messaging/registration-token-not-registered` or `messaging/invalid-argument` for any token, Backend immediately sets `fcm_tokens.is_active = FALSE` for that token. Any network/FCM error is caught and logged without blocking MQTT ingestion.
+- **Chống gửi lặp (No-Spam):** Thông báo đẩy **chỉ gửi khi chuyển trạng thái** (tuyệt đối không gửi theo chu kỳ `telemetry` 1s/5s), đảm bảo mỗi đợt cháy chỉ phát đúng **1 thông báo báo động**.
+- **Tự động dọn token chết:** Nếu FCM trả về lỗi `messaging/registration-token-not-registered` hoặc `messaging/invalid-argument`, Backend lập tức đặt `fcm_tokens.is_active = FALSE` cho token đó. Mọi lỗi mạng/FCM đều được bắt và ghi log mà không làm gián đoạn luồng tiếp nhận MQTT.

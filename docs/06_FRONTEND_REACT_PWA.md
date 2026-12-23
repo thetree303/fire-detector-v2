@@ -1,156 +1,123 @@
-# 06. REACT PWA FRONTEND, DESIGN SYSTEM & UI SYNCHRONIZATION RULES
+# 06. GIAO DIỆN REACT PWA, HỆ THỐNG THIẾT KẾ & QUY TẮC ĐỒNG BỘ UI
 
-_(Streamlined React PWA Specification - see REST API contracts in `docs/05_BACKEND_API_AND_JOBS.md`)_
+_(Đặc tả React PWA tinh gọn — xem hợp đồng REST API tại `docs/05_BACKEND_API_AND_JOBS.md`)_
 
 ---
 
-## 1. Tech Stack & Core Anti-Responsibilities
+## 1. Công nghệ sử dụng & Quy tắc chống sai lệch trạng thái
 
-- **Core Stack:** React 19 + Vite 8 + TypeScript + `vite-plugin-pwa` + Firebase JS SDK (`firebase-messaging-sw.js`) + **3-second HTTP Polling** (`GET /api/status`). No WebSockets, no Firestore/RTDB.
-- **UI & Utility Libraries (`frontend-app/`):**
-  - **Styling & Icons:** `tailwindcss` + `@tailwindcss/vite`, `lucide-react`
-  - **Motion & Feedback:** `framer-motion` (subtle page fade & mobile sidebar drawer), `react-hot-toast` (command/FCM foreground toasts)
-  - **Routing, HTTP & Charts:** `react-router-dom`, `axios`, `recharts`
+- **Nền tảng cốt lõi:** React 19 + Vite 8 + TypeScript + `vite-plugin-pwa` + Firebase JS SDK (`firebase-messaging-sw.js`) + **HTTP Polling mỗi 3 giây** (`GET /api/status`). Không dùng WebSocket, không dùng Firestore/RTDB.
+- **Thư viện giao diện & tiện ích (`frontend-app/`):**
+  - **Styling & Biểu tượng:** `tailwindcss` + `@tailwindcss/vite`, `lucide-react`
+  - **Chuyển động & Phản hồi:** `framer-motion` (hiệu ứng chuyển trang & ngăn kéo menu di động), `react-hot-toast` (thông báo nổi cho lệnh & FCM foreground)
+  - **Định tuyến, HTTP & Biểu đồ:** `react-router-dom`, `axios`, `recharts`
   - **PWA & Push:** `vite-plugin-pwa`, `firebase`
-- **HTTPS Requirement:** Served with `/api` behind a single HTTPS domain (`Tailscale Funnel` or `Cloudflare Tunnel`) so desktop and mobile browsers allow Service Worker registration and FCM Web Push.
-- **Strict No-Optimistic-UI Rule:** Clicking `"Turn Pump On"` or `"Turn Pump Off"` **MUST NEVER** immediately flip the hardware pump indicator. The UI displays command progress (`PENDING` / `EXECUTED` / `REJECTED` / `TIMEOUT`) separately from the actual hardware badge (`latest_reading.pump_on`).
+- **Yêu cầu HTTPS cho Web Push:** Giao diện và `/api/*` chạy chung một origin qua Nginx reverse proxy và có thể mở HTTPS qua Tunnel (`Tailscale Funnel` hoặc `Cloudflare Tunnel`) để trình duyệt máy tính và điện thoại cấp quyền Service Worker và FCM Web Push.
+- **Quy tắc nghiêm ngặt Không Optimistic UI (No-Optimistic-UI):** Khi bấm `"Bật bơm"` hoặc `"Tắt bơm"`, giao diện **TUYỆT ĐỐI KHÔNG** tự đổi trạng thái nhãn máy bơm phần cứng ngay lập tức. Tiến trình lệnh (`PENDING` / `EXECUTED` / `REJECTED` / `TIMEOUT`) được hiển thị tách biệt hoàn toàn với nhãn trạng thái phần cứng thực tế (`latest_reading.pump_on`).
 
 ---
 
-## 2. Role Permissions & Pump UI Synchronization Matrix
+## 2. Phân quyền thao tác & Ma trận đồng bộ trạng thái Máy bơm
 
-### 2.1. Action Rules
+### 2.1. Quy tắc phân quyền theo vai trò
 
-| Action                            | `OPERATOR` | `ADMIN` | UI Guard                                                                                   |
-| :-------------------------------- | :--------: | :-----: | :----------------------------------------------------------------------------------------- |
-| **Pump On (`1–60s`)**             |  Allowed   | Allowed | Disabled when `OFFLINE`, in `ALARM_GAS`, `pump_limit == true`, or while a cmd is `PENDING` |
-| **Pump Off**                      |  Allowed   | Allowed | Enabled whenever `ONLINE`                                                                  |
-| **Silence Buzzer**                |  Allowed   | Allowed | Enabled when `ONLINE` and `system_state` is `ALARM_FIRE` or `ALARM_GAS`                    |
-| **Edit Thresholds / Pump Timers** |   Hidden   | Allowed | `ADMIN` only (`PUT /api/devices/{id}/config`)                                              |
-| **Manage Devices & Users**        |   Hidden   | Allowed | `ADMIN` only                                                                               |
+| Thao tác | `OPERATOR` | `ADMIN` | Điều kiện khóa trên UI |
+| :--- | :---: | :---: | :--- |
+| **Bật bơm (`1–60s`)** | Được phép | Được phép | Khóa khi `OFFLINE`, đang `ALARM_GAS`, `pump_limit == true`, hoặc đang có lệnh `PENDING` |
+| **Tắt bơm** | Được phép | Được phép | Cho phép bất cứ khi nào thiết bị `ONLINE` |
+| **Tắt còi báo động** | Được phép | Được phép | Cho phép khi `ONLINE` và `system_state` là `ALARM_FIRE` hoặc `ALARM_GAS` |
+| **Chỉnh ngưỡng / Thời gian bơm** | Ẩn | Được phép | Chỉ `ADMIN` (`PUT /api/devices/{id}/config`) |
+| **Quản lý Thiết bị & Người dùng** | Ẩn | Được phép | Chỉ `ADMIN` |
 
-### 2.2. Hardware State vs. Command Status Display
+### 2.2. Hiển thị Trạng thái Phần cứng so với Trạng thái Lệnh
 
-| Device Condition                         | Hardware Pump Badge                                 | Command Status Feedback                                   |
-| :--------------------------------------- | :-------------------------------------------------- | :-------------------------------------------------------- |
-| `ONLINE` and `stale == false` (`<= 15s`) | Reflect `latest_reading.pump_on` (**ON** / **OFF**) | Latest command result (`Executed` / `Rejected: <reason>`) |
-| `ONLINE` and `stale == true` (`> 15s`)   | **Unknown (stale data)**                            | Show last seen timestamp                                  |
-| `OFFLINE`                                | **Unknown (Device offline)**                        | Disable actuator buttons                                  |
-| Command `PENDING` (`<= 10s`)             | **Keep previous `pump_on` badge unchanged**         | Spinner `"Waiting for ESP32 confirmation..."`             |
+| Trạng thái thiết bị | Nhãn Máy bơm Phần cứng | Phản hồi Trạng thái Lệnh |
+| :--- | :--- | :--- |
+| `ONLINE` và `stale == false` (`<= 15s`) | Phản ánh đúng `latest_reading.pump_on` (**ON** / **OFF**) | Kết quả lệnh gần nhất (`Executed` / `Rejected: <reason>`) |
+| `ONLINE` và `stale == true` (`> 15s`) | **Không xác định (dữ liệu cũ)** | Hiển thị thời điểm nhận dữ liệu cuối |
+| `OFFLINE` | **Không xác định (thiết bị mất kết nối)** | Vô hiệu hóa toàn bộ nút điều khiển |
+| Lệnh đang `PENDING` (`<= 10s`) | **Giữ nguyên nhãn `pump_on` trước đó** | Hiển thị vòng quay `"Đang chờ ESP32 xác nhận..."` |
 
-_(Also display clear status pills whenever `mq_warmup == true` or `pump_limit == true`.)_
-
----
-
-## 3. FCM Web Push & Session Lifecycle
-
-1. **Login & Token Registration:** After `POST /api/auth/login`, request Notification permission, obtain the FCM token via Firebase JS SDK (`VITE_FIREBASE_*` + `VITE_FIREBASE_VAPID_KEY`), and call `POST /api/fcm-tokens`.
-2. **Safe Dry-Run Fallback:** If `VITE_FIREBASE_*` env vars are not yet configured, `src/utils/firebase.ts` MUST gracefully skip Firebase initialization (returning `null` for token) so Login, Dashboard polling, Charts, and Incident pages work 100% offline/without Firebase.
-3. **Deep-Linking (`public/firebase-messaging-sw.js`):** Tapping a push notification reads `data.url` (e.g., `"/incidents/12"`) and opens/focuses the PWA directly on that incident detail screen. When the app is already open in the foreground (`onMessage`), show a prominent alert toast (`react-hot-toast`) and trigger an immediate `/api/status` refresh.
-4. **Logout Cleanup:** **Before** clearing the JWT in `localStorage`, call `DELETE /api/fcm-tokens` so the logged-out phone/browser immediately stops receiving push alerts.
+_(Hiển thị rõ các nhãn cảnh báo phụ khi `mq_warmup == true`, `pump_limit == true`, hoặc `manual_alarm == true`.)_
 
 ---
 
-## 4. Visual Design System (Editorial / Brutalist Light Theme)
+## 3. Vòng đời Phiên đăng nhập & FCM Web Push
 
-Follow a high-contrast, crisp technical editorial aesthetic (inspired by `awards-tracker-2026`):
-
-### 4.1. Color Tokens
-
-| Token / Usage                   | Hex Code  | Semantics                                                                  |
-| :------------------------------ | :-------: | :------------------------------------------------------------------------- |
-| **Background**                  | `#ffffff` | Clean pure-white canvas (`color-scheme: light`)                            |
-| **Primary Text / Ink**          | `#000000` | Primary typography, active borders, high-contrast buttons                  |
-| **Secondary Text & Grid Lines** | `#a3a3a3` | Labels, subtitles, muted metadata, crisp 1px grid borders (`#e2e2e2` soft) |
-| **Fire Alarm Highlight**        | `#F63115` | `ALARM_FIRE` banner, fire sensor danger level, critical alert emphasis     |
-| **Accent Red**                  | `#FF204E` | Secondary danger emphasis / active alarm badges                            |
-| **Warning / Gas Highlight**     | `#fcad03` | `WARNING` & `ALARM_GAS` alerts, `mq_warmup`, `stale` warnings              |
-| **Online / Safe Emerald**       | `#10B981` | `ONLINE` status dot, `NORMAL` state badge, safe reading indicator          |
-
-### 4.2. Typography & Surface Rules
-
-- **Font Family:** **`Lexend`** (loaded via Google Fonts in `index.html`, weights `400..700`, fallback `ui-sans-serif, system-ui, sans-serif`).
-- **Headings:** Uppercase (`text-transform: uppercase`), medium weight (`500`), tight tracking (`tracking-tight` / `tracking-tighter`). Page titles inside `PageContainer` use `text-3xl md:text-5xl uppercase text-black` with an uppercase `text-secondary` subtitle.
-- **Surfaces & Borders:** Prefer flat white surfaces divided by sharp 1px lines (`border border-secondary` or `grid-border` cells with `border-r border-b border-secondary`), crisp corners (`rounded-none` for data grid cells/cards, subtle `rounded` only where appropriate), and avoid heavy drop shadows or glossy gradients.
-- **Motion:** Subtle opacity fade-ins (`framer-motion` `0.15s`) and smooth mobile drawer slide-in/out; keep updates snappy and legible during live 3-second polling.
+1. **Đăng nhập & Đăng ký Token:** Sau khi `POST /api/auth/login` thành công (Access Token chỉ lưu trong RAM, Refresh Token nằm trong cookie `HttpOnly`), yêu cầu quyền Thông báo trình duyệt, lấy FCM token qua Firebase JS SDK (`VITE_FIREBASE_*` + `VITE_FIREBASE_VAPID_KEY`), và gọi `POST /api/fcm-tokens`.
+2. **Chế độ dự phòng an toàn (Dry-run):** Nếu chưa khai báo biến môi trường `VITE_FIREBASE_*`, `src/utils/firebase.ts` tự bỏ qua khởi tạo Firebase (trả `null`) để Đăng nhập, Dashboard, Biểu đồ và Sự cố vẫn hoạt động 100% không phụ thuộc Firebase.
+3. **Điều hướng sâu (`public/firebase-messaging-sw.js`):** Khi người dùng chạm vào thông báo đẩy, Service Worker đọc `data.url` (ví dụ `"/incidents/12"`) để mở/focus thẳng vào màn hình chi tiết sự cố đó. Nếu ứng dụng đang mở trên màn hình (`onMessage`), hiển thị toast cảnh báo nổi bật (`react-hot-toast`) và kích hoạt làm mới `/api/status` ngay lập tức.
+4. **Dọn dẹp khi đăng xuất:** **Trước khi** gọi `POST /api/auth/logout` và xóa Access Token trong RAM, gọi `DELETE /api/fcm-tokens` để trình duyệt/điện thoại vừa đăng xuất ngừng nhận thông báo đẩy ngay lập tức.
 
 ---
 
-## 5. App Shell, Navigation & Screen Blueprint
+## 4. Hệ thống Thiết kế Trực quan (Editorial / Brutalist Light Theme)
 
-### 5.1. Responsive 2-Column AppShell (IoT Layout)
+Áp dụng phong cách biên tập kỹ thuật độ tương phản cao, sắc nét:
 
-- **Desktop (`>= lg`):** Fixed left `Sidebar` (`w-64`, white background, `border-r border-secondary`) + flexible scrollable main content area (`px-6 md:px-10 py-8`).
-- **Mobile (`< lg`):** Sticky topbar with hamburger menu button + `FIRE DETECTOR` brand label; tapping hamburger opens a `framer-motion` slide-over `Sidebar` drawer with backdrop overlay.
-- **Sidebar Sections (top to bottom):**
-  1. **Brand Header:** `FIRE DETECTOR` (`v2`) uppercase logo.
-  2. **Always-Visible Live Device Selector:** Lists all controller devices from `/api/status` (e.g., `dk-01 - zone-01`) with a live status dot (`emerald` = `ONLINE/NORMAL`, `amber` = `WARNING/ALARM_GAS`, `red pulsing` = `ALARM_FIRE`, `gray` = `OFFLINE`). Clicking a device selects it across Dashboard & Charts.
-  3. **Primary Navigation:**
-     - `TỔNG QUAN` (`/`) - Live Dashboard
-     - `BIỂU ĐỒ` (`/charts`) - Sensor History Charts
-     - `SỰ CỐ` (`/incidents`) - Incident History & Detail (`/incidents/:id`)
-     - _(Phase 4 - `ADMIN` only)_ `THIẾT BỊ & NGƯỠNG` (`/devices`), `NGƯỜI DÙNG` (`/users`)
-  4. **Footer / Session Box:** Current user's `full_name` & `role` badge, Web Push status indicator, and **Đăng xuất** button.
+### 4.1. Bảng màu ngữ nghĩa
 
-### 5.2. Screen Specifications
+| Thành phần / Mục đích | Mã màu | Ngữ nghĩa |
+| :--- | :---: | :--- |
+| **Nền chính** | `#ffffff` | Nền trắng tinh khiết (`color-scheme: light`) |
+| **Chữ chính & Đường viền đậm** | `#000000` | Chữ chính, viền nhấn mạnh, nút tương phản cao |
+| **Chữ phụ & Đường kẻ lưới** | `#a3a3a3` | Nhãn phụ, metadata, viền lưới 1px (`#e2e2e2` nhạt) |
+| **Cảnh báo Cháy (`ALARM_FIRE`)** | `#F63115` | Biểu ngữ cháy khẩn cấp, mức nguy hiểm cảm biến lửa |
+| **Đỏ nhấn phụ** | `#FF204E` | Nhấn mạnh trạng thái nguy hiểm / nhãn báo động |
+| **Cảnh báo / Khí Gas (`WARNING`, `ALARM_GAS`)** | `#fcad03` | Cảnh báo khí gas, `mq_warmup`, `stale` |
+| **Trực tuyến / An toàn** | `#10B981` | Chấm trạng thái `ONLINE`, nhãn `NORMAL`, chỉ số an toàn |
 
-1. **`LoginPage` (`/login`):**
-   - Centered high-contrast black-and-white card (`border border-black`), `username` + `password` inputs, clear inline error on `401`, redirects to `/` (or saved return URL) upon login.
-2. **`DashboardPage` (`/` - polls `GET /api/status` every 3 seconds):**
-   - **Urgent Open-Incident Banner:** Full-width high-contrast banner at the top whenever `open_incidents.length > 0` (`#F63115` for `FIRE`, `#fcad03` for `GAS_LEAK`), showing device name, peak readings, and a button jumping directly to `/incidents/{incident_id}`.
-   - **Device Overview Grid (`grid-border` cells):**
-     - **Status Strip:** `ONLINE` / `OFFLINE` pill, `system_state` badge (`NORMAL` / `WARNING` / `ALARM_GAS` / `ALARM_FIRE`), `last_seen_at`, and explicit warning badges for `stale` (`Dữ liệu cũ > 15s`), `mq_warmup` (`Đang làm nóng cảm biến khí`), and `pump_limit` (`Đã ngắt bảo vệ bơm 60s`).
-     - **4 Sensor Metric Cells:** **LỬA (Flame)** and **GAS (MQ-6)** showing normalized `0–4095` values with a horizontal progress bar colored by level, plus **NHIỆT ĐỘ (°C)** and **ĐỘ ẨM (%)** from DHT11 (informational only).
-     - **2 Hardware Actuator Cells (Strict No-Optimistic-UI):** **MÁY BƠM (`ON`/`OFF`/`UNKNOWN`)** and **CÒI BÁO ĐỘNG (`ON`/`OFF`)** driven strictly by `latest_reading`. _(Phase 4 adds the timed `PUMP_ON` 1–60s, `PUMP_OFF`, and `SILENCE_ALARM` controls directly below in a separate Command Status panel.)_
-   - **Mini Live Chart:** Compact Recharts multi-line preview of the selected device's last 60 readings.
-3. **`ChartsPage` (`/charts`):**
-   - Device selector + range/limit selector (`60`, `120`, `300`, `500` points or `from`/`to` timestamps) calling `GET /api/devices/:id/readings`.
-   - Recharts `ResponsiveContainer` + `LineChart` plotting Flame (`#F63115`) and Gas (`#fcad03`) over `recorded_at`, plus a separate ambient `AmbientChart` for DHT11 temperature & humidity.
-4. **`IncidentsPage` (`/incidents`) & `IncidentDetailPage` (`/incidents/:id`):**
-   - Filter bar (`status`: All / `OPEN` / `CLOSED`; `incident_type`: All / `FIRE` / `GAS_LEAK`), crisp bordered table, pagination (`page`, `page_size`).
-   - Detail page `/incidents/:id` (FCM deep-link destination): incident summary cards (`incident_type`, `severity`, `status`, `peak_flame`, `peak_gas`, `pump_activated`, `started_at`, `closed_at`) + table of related `commands`.
+### 4.2. Kiểu chữ & Bề mặt
+
+- **Phông chữ:** **`Lexend`** (nạp từ Google Fonts trong `index.html`, độ đậm `400..700`).
+- **Tiêu đề:** In hoa (`uppercase`), nét vừa (`500`), giãn chữ chặt (`tracking-tight`).
+- **Bề mặt & Viền:** Ưu tiên mặt phẳng trắng chia ô bằng đường kẻ 1px sắc nét, góc vuông gọn gàng, tránh đổ bóng nặng để người vận hành đọc nhanh chỉ số khi có sự cố.
 
 ---
 
-## 6. Recommended Folder Structure & Environment Variables (`frontend-app/`)
+## 5. Bố cục Ứng dụng & Đặc tả các Màn hình
+
+### 5.1. Khung 2 cột đáp ứng (`AppShell`)
+
+- **Máy tính (`>= lg`):** Thanh bên trái cố định (`Sidebar`, `w-64`, nền trắng, `border-r`) + vùng nội dung chính cuộn độc lập.
+- **Di động (`< lg`):** Thanh trên cùng cố định có nút mở menu trượt (`framer-motion` drawer).
+- **Các mục trên thanh điều hướng:**
+  1. **Logo thương hiệu:** `FIRE DETECTOR v2`.
+  2. **Bộ chọn thiết bị trực tiếp:** Liệt kê các bộ điều khiển từ `/api/status` (ví dụ `dk-01 - zone-01`) kèm chấm trạng thái sống.
+  3. **Điều hướng chính:**
+     - `TỔNG QUAN` (`/`) — Bảng điều khiển trực tiếp & Điều khiển từ xa
+     - `BIỂU ĐỒ` (`/charts`) — Lịch sử dữ liệu cảm biến
+     - `SỰ CỐ` (`/incidents`) — Lịch sử & Chi tiết sự cố (`/incidents/:id`)
+     - `LỊCH SỬ LỆNH` (`/commands`) — Nhật ký lệnh điều khiển từ xa
+     - _(Chỉ `ADMIN`)_ `THIẾT BỊ & NGƯỠNG` (`/devices`), `NGƯỜI DÙNG` (`/users`)
+     - `HỒ SƠ` (`/profile`) — Cập nhật thông tin cá nhân & Đổi mật khẩu
+
+### 5.2. Chức năng từng màn hình chính
+
+1. **`LoginPage` (`/login`):** Biểu mẫu đăng nhập độ tương phản cao, hiển thị lỗi rõ ràng khi sai tài khoản/mật khẩu hoặc vượt giới hạn tốc độ (`429`).
+2. **`DashboardPage` (`/` — poll `GET /api/status` mỗi 3 giây):**
+   - **Biểu ngữ sự cố khẩn cấp:** Hiển thị toàn chiều rộng khi `open_incidents.length > 0` (`#F63115` cho `FIRE`, `#fcad03` cho `GAS_LEAK`), dẫn thẳng tới `/incidents/{incident_id}`.
+   - **Lưới thông số thiết bị:** Thanh trạng thái (`ONLINE`/`OFFLINE`, `system_state`, `stale`, `mq_warmup`, `pump_limit`, `manual_alarm`), 4 ô cảm biến (**LỬA**, **GAS**, **NHIỆT ĐỘ**, **ĐỘ ẨM**), 2 ô cơ cấu chấp hành (**MÁY BƠM**, **CÒI BÁO ĐỘNG** — tuyệt đối không Optimistic UI), bảng điều khiển từ xa (`RemoteControlPanel`), và biểu đồ thu gọn 60 điểm gần nhất.
+3. **`ChartsPage` (`/charts`):** Chọn thiết bị, số điểm (`60`, `120`, `300`, `500`) hoặc khoảng thời gian `from`/`to`; vẽ biểu đồ đường Lửa & Gas cùng biểu đồ môi trường Nhiệt độ & Độ ẩm (`DHT11`).
+4. **`IncidentsPage` (`/incidents`) & `IncidentDetailPage` (`/incidents/:id`):** Lọc theo trạng thái (`OPEN`/`CLOSED`), loại sự cố (`FIRE`/`GAS_LEAK`), phân trang; trang chi tiết (đích đến của FCM deep-link) hiển thị thông số đỉnh (`peak_flame`, `peak_gas`, `pump_activated`, `trigger_source`) và bảng lệnh liên quan.
+5. **`DevicesPage` (`/devices`) & `UsersPage` (`/users`) (`ADMIN`):** Quản trị thiết bị `CONTROLLER`, đồng bộ cấu hình ngưỡng xuống ESP32 qua MQTT retained, và quản trị tài khoản/vai trò người dùng.
+
+---
+
+## 6. Cấu trúc thư mục & Biến môi trường (`frontend-app/`)
 
 ```text
 frontend-app/
+├── Dockerfile                        # Multi-stage build (Node 24 + Nginx 1.27)
+├── nginx.conf                        # Reverse proxy /api/* -> backend:8080 & SPA fallback
 ├── .env.example
-├── index.html                        # Loads Google Font "Lexend"
+├── index.html                        # Nạp phông chữ Google Font "Lexend"
 ├── public/
-│   └── firebase-messaging-sw.js      # Background FCM Web Push + notificationclick deep-link
+│   └── firebase-messaging-sw.js      # Service Worker nhận Web Push nền & điều hướng sâu
 └── src/
-    ├── api/
-    │   ├── axiosClient.ts            # Base URL (VITE_API_BASE_URL), Bearer JWT interceptor, 401 handler
-    │   └── fireApi.ts                # Typed API wrappers (/api/auth/*, /api/status, /readings, /incidents)
-    ├── context/
-    │   └── AuthContext.tsx           # User session, JWT storage, login/logout + FCM token sync
-    ├── components/
-    │   ├── AppShell.tsx              # 2-column responsive layout + mobile topbar + FCM toast listener
-    │   ├── Sidebar.tsx               # Brand, live device list, nav links, user footer
-    │   ├── PageContainer.tsx         # Editorial uppercase title/subtitle + loading/error states
-    │   ├── StatusBadge.tsx           # State & warning pills (NORMAL/WARNING/ALARM_GAS/ALARM_FIRE/STALE)
-    │   └── SensorChart.tsx           # Reusable Recharts Flame/Gas & DHT11 ambient line charts
-    ├── pages/
-    │   ├── LoginPage.tsx
-    │   ├── DashboardPage.tsx
-    │   ├── ChartsPage.tsx
-    │   ├── IncidentsPage.tsx
-    │   └── IncidentDetailPage.tsx
-    └── utils/
-        └── firebase.ts               # Safe lazy Firebase init (no-op if VITE_FIREBASE_* unset)
-```
-
-`frontend-app/.env.example`:
-
-```env
-VITE_API_BASE_URL=http://127.0.0.1:8080
-
-# Optional: fill when enabling Firebase Web Push (FCM)
-VITE_FIREBASE_API_KEY=
-VITE_FIREBASE_PROJECT_ID=
-VITE_FIREBASE_MESSAGING_SENDER_ID=
-VITE_FIREBASE_APP_ID=
-VITE_FIREBASE_VAPID_KEY=
+    ├── api/                          # axiosClient.ts (auto-refresh 401), fireApi.ts
+    ├── context/                      # AuthContext.tsx, StatusContext.tsx
+    ├── components/                   # AppShell, Sidebar, PageContainer, StatusBadge, SensorChart, RemoteControlPanel, PaginationBar
+    ├── pages/                        # Login, Dashboard, Charts, Incidents, IncidentDetail, Commands, Devices, Users, Profile
+    └── utils/firebase.ts             # Khởi tạo Firebase an toàn (bỏ qua nếu chưa cấu hình env)
 ```
