@@ -41,18 +41,21 @@ flowchart LR
 
 ```text
 fire-detector-v2/
-├── docker-compose.yml              # Dựng toàn bộ 4 service server (postgres, mosquitto, backend, frontend)
-├── .env.example                    # Mẫu biến môi trường cho Docker Compose
+├── docker-compose.yml                  # Dựng toàn bộ 4 service
+├── .env.example                        # Mẫu biến môi trường cho Docker Compose
 ├── .dockerignore
-├── package.json                    # pnpm workspace root
+├── package.json                        # pnpm workspace root
 ├── pnpm-workspace.yaml
 ├── esp32-firmware/
-│   └── esp32-devkit/               # Firmware PlatformIO/Arduino cho ESP32-DevKit + unit test mô phỏng
-├── backend-app/                    # NestJS REST API, MQTT Ingest, TypeORM migrations, FCM, Dockerfile
-├── frontend-app/                   # React 19 + Vite 8 PWA, Nginx config, Dockerfile
+│   └── esp32-devkit/                   # Firmware PlatformIO/Arduino cho ESP32-DevKit + unit test mô phỏng
+├── backend-app/                        # NestJS REST API, MQTT Ingest, TypeORM migrations, FCM, Dockerfile
+├── frontend-app/                       # React 19 + Vite 8 PWA, Nginx config, Dockerfile
 ├── infra/
-│   └── mosquitto/                  # mosquitto.conf, acl_file, init-certs.sh (mTLS), init-passwords.sh
-└── docs/                           # Tài liệu thiết kế chi tiết, tiến độ & bộ kiểm thử Postman
+│   └── mosquitto/                      # mosquitto.conf, acl_file, init-certs.sh (mTLS), init-passwords.sh
+├── postman/                            # Bộ kiểm thử Postman
+│   ├── fire-detector-v2.postman_collection.json
+│   └── fire-detector-v2.postman_environment.json
+└── docs/                               # Tài liệu thiết kế chi tiết
     ├── 00_OVERVIEW.md
     ├── 01_CONTRACTS_MQTT_AND_FCM.md
     ├── 02_FIRMWARE_ESP32_DEVKIT.md
@@ -63,9 +66,7 @@ fire-detector-v2/
     ├── 08_BOM_WIRING_AND_HANDOVER.md
     ├── 09_PROJECT_MANAGEMENT_AND_LOGS.md
     ├── PROGRESS.md
-    └── postman/
-        ├── fire-detector-v2.postman_collection.json
-        └── fire-detector-v2.postman_environment.json
+
 ```
 
 ---

@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "a9f4c210-7b3d-4e51-8c1a-2d9f8e7a6b01",
-    "name": "Fire Detector v2 API",
-    "description": "Bộ sưu tập kiểm thử REST API đầy đủ cho hệ thống Fire Detector v2. Bao gồm 22 endpoint chính thức (Health, Auth/JWT/Refresh Cookie, FCM Tokens, Status, Sensor Readings, Incidents, Remote Commands, Devices & Threshold Config, Users RBAC) và các kịch bản kiểm thử tiêu cực (401/403/400).",
+    "name": "Fire Detector API Testing",
+    "description": "Bộ sưu tập kiểm thử REST API đầy đủ cho hệ thống Fire Detector. Bao gồm 22 endpoint chính thức (Health, Auth/JWT/Refresh Cookie, FCM Tokens, Status, Sensor Readings, Incidents, Remote Commands, Devices & Threshold Config, Users RBAC) và các kịch bản kiểm thử tiêu cực (401/403/400).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {

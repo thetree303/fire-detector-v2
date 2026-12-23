@@ -121,7 +121,10 @@ Chi tiết từng lệnh nằm tại [`README.md`](../README.md). Tóm tắt 4 b
 5. **Sử dụng 2 nút cứng trên hộp thiết bị:**
    - **Nút Báo cháy / Dừng khẩn cấp (`GPIO14`, giữ liên tục 5 giây):** Khi bình thường sẽ kích hoạt báo cháy & bật bơm khẩn cấp ngay lập tức; khi đang báo cháy sẽ dừng đồng thời cả còi và máy bơm.
    - **Nút Cấu hình Wi-Fi (`GPIO33`, giữ liên tục 5 giây ở trạng thái bình thường):** Mở mạng Wi-Fi tạm tên `FireDetector-Setup` để đổi mạng Wi-Fi mới mà không cần nạp lại code.
-6. **Đăng xuất:** Luôn bấm nút **Đăng xuất** ở cuối thanh menu khi bàn giao ca/máy để ngừng nhận thông báo đẩy trên thiết bị cũ.
+6. **Đọc nhanh trạng thái qua 2 đèn LED trên thiết bị:**
+   - **Đèn đỏ cảnh báo (`GPIO25`):** Tắt = Bình thường (`NORMAL`); Nháy chậm 1 Hz = Cảnh báo sớm gas (`WARNING`); Nháy nhanh 4 Hz = Báo động rò rỉ gas (`ALARM_GAS`); Sáng liên tục = Báo động cháy (`ALARM_FIRE`); Nháy rất nhanh 8 Hz = Đang giữ nút `GPIO14`.
+   - **Đèn xanh hệ thống (`GPIO2`):** Nháy kép mỗi 1.5s = Đang mở Wi-Fi cấu hình `FireDetector-Setup`; Nháy đều 1 Hz = Đang làm nóng cảm biến gas (60s đầu); Sáng liên tục = Đã kết nối máy chủ (`ONLINE`); Chớp ngắn 1 nhịp mỗi 1.5s = Mất kết nối mạng/máy chủ (`OFFLINE`).
+7. **Đăng xuất:** Luôn bấm nút **Đăng xuất** ở cuối thanh menu khi bàn giao ca/máy để ngừng nhận thông báo đẩy trên thiết bị cũ.
 
 ### Phần 5: Hướng dẫn xử lý sự cố thường gặp (Troubleshooting)
 

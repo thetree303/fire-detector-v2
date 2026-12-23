@@ -62,6 +62,24 @@ Máy bơm hoạt động qua **3 chế độ rõ ràng**:
    - Kích hoạt bằng lệnh `PUMP_ON` với `1 <= duration_sec <= 60` (từ chối với mã `GAS_HAZARD` nếu đang ở `ALARM_GAS`, hoặc `PUMP_LIMIT` nếu `pump_limit == true`).
    - Đếm ngược cục bộ bằng `millis()` và tự động tắt khi hết `duration_sec` (ngay cả khi mất Wi-Fi ngay sau đó) hoặc tắt ngay khi nhận `PUMP_OFF` / phát sinh `ALARM_GAS`.
 
+#### Sơ đồ máy trạng thái điều khiển Máy bơm 3 chế độ
+
+```mermaid
+stateDiagram-v2
+    [*] --> PUMP_OFF: Khởi động an toàn (GPIO26 = OFF)
+
+    PUMP_OFF --> PUMP_AUTO: Vào ALARM_FIRE (chưa pump_limit & chưa manual_stop)
+    PUMP_OFF --> PUMP_MANUAL: Nhận lệnh PUMP_ON (1-60s) ở NORMAL/WARNING
+
+    PUMP_MANUAL --> PUMP_OFF: Hết duration_sec (millis) / Nhận PUMP_OFF / Vào ALARM_GAS
+    PUMP_MANUAL --> PUMP_AUTO: Xác nhận ALARM_FIRE (tự động chiếm quyền)
+
+    PUMP_AUTO --> PUMP_OFF: Hết lửa + hết pump_hold_sec -> về NORMAL
+    PUMP_AUTO --> PUMP_OFF: Chạm max_pump_duration_sec (pump_limit = true)
+    PUMP_AUTO --> PUMP_OFF: Nhận PUMP_OFF hoặc giữ GPIO14 5s (manual_stop = true)
+    PUMP_AUTO --> PUMP_OFF: Chuyển sang ALARM_GAS (khóa cứng bơm)
+```
+
 **Tắt còi từ xa (`SILENCE_ALARM`) & 2 nút nhấn vật lý (`GPIO14` / `GPIO33`):**
 
 - **Nút Báo cháy thủ công & Dừng tại chỗ (`GPIO14`, `PIN_ALARM_BTN`):** Mức thấp tích cực nối `GND`, chống dội 50 ms, **nhấn giữ liên tục 5 giây** (LED nhấp nháy nhanh 8 Hz trong lúc giữ):
@@ -71,6 +89,29 @@ Máy bơm hoạt động qua **3 chế độ rõ ràng**:
   - Khi đang `ALARM_GAS`: giữ 5s chỉ tắt còi, máy bơm vẫn giữ khóa cứng `OFF`.
 - **Nút Cấu hình Wi-Fi (`GPIO33`, `PIN_WIFI_BTN`):** Mức thấp tích cực nối `GND`, chống dội 50 ms; **nhấn giữ 5s ở trạng thái `NORMAL`** để mở lại điểm phát Wi-Fi cấu hình không chặn `WiFiManager` (`FireDetector-Setup`).
 - **Lệnh tắt còi từ xa (`SILENCE_ALARM`):** Đặt `alarm_silenced = true` (chỉ tắt còi; LED và máy bơm giữ nguyên). Tự động mở lại còi nếu sự cố leo thang hoặc khi trở về `NORMAL`.
+
+### 3.1. Chỉ thị trạng thái 2 đèn LED (`GPIO25` và `GPIO2`)
+
+Cả hai đèn LED đều được cập nhật không chặn (`millis()`) theo **thứ tự ưu tiên từ trên xuống dưới**:
+
+#### A. LED Cảnh báo trạng thái (`PIN_LED` — `GPIO25`, LED đỏ)
+
+| Thứ tự ưu tiên | Điều kiện / Trạng thái | Kiểu hiển thị | Chu kỳ / Tần số | Ý nghĩa |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | Đang nhấn giữ nút `GPIO14` (0–5s) | **Nháy rất nhanh** | ~8 Hz (`62 ms` sáng / `62 ms` tắt) | Phản hồi trực quan khi người dùng đang giữ nút báo cháy / dừng khẩn cấp |
+| 2 | `ALARM_FIRE` | **Sáng liên tục** | Liên tục (`HIGH`) | Đang báo động cháy (từ cảm biến hoặc nút cứng) |
+| 3 | `ALARM_GAS` | **Nháy nhanh** | 4 Hz (`125 ms` sáng / `125 ms` tắt) | Đang báo động rò rỉ khí gas (bơm khóa cứng) |
+| 4 | `WARNING` | **Nháy chậm** | 1 Hz (`500 ms` sáng / `500 ms` tắt) | Cảnh báo sớm khí gas vượt ngưỡng (`3s`) |
+| 5 | `NORMAL` | **Tắt hẳn** | Tắt (`LOW`) | Trạng thái an toàn bình thường |
+
+#### B. LED Hệ thống & Mạng (`PIN_SYS_LED` — `GPIO2`, LED xanh tích hợp trên bo ESP32)
+
+| Thứ tự ưu tiên | Điều kiện / Trạng thái | Kiểu hiển thị | Chu kỳ / Tần số | Ý nghĩa |
+| :-: | :--- | :--- | :--- | :--- |
+| 1 | Đang mở cổng AP `WiFiManager` | **Nháy kép** | 2 nhịp sáng `100 ms` (cách `120 ms`), lặp mỗi `1.5s` | Thiết bị đang phát Wi-Fi `FireDetector-Setup` chờ cấu hình mạng |
+| 2 | Đang làm nóng cảm biến `MQ-6` (`mq_warmup = true`) | **Nháy đều chậm** | 1 Hz (`500 ms` sáng / `500 ms` tắt) | Trong 60 giây đầu sau khởi động (bỏ qua ngưỡng gas; cảm biến lửa đã hoạt động) |
+| 3 | Wi-Fi + NTP + MQTTS đã kết nối & hết `mq_warmup` | **Sáng liên tục** | Liên tục (`HIGH`) | Thiết bị hoạt động ổn định và trực tuyến (`ONLINE`) |
+| 4 | Mất Wi-Fi, chưa đồng bộ NTP, hoặc mất MQTTS | **Chớp ngắn đơn** | Sáng `100 ms` / tắt `1.4s` (chu kỳ `1.5s`) | Đang ngoại tuyến (`OFFLINE`); an toàn biên vẫn chạy bình thường và tự kết nối lại mỗi 5s |
 
 ---
 

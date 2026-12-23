@@ -1,0 +1,1039 @@
+\documentclass[13pt]{extreport}
+
+% KHAI BÁO CHO XE-LATEX
+\usepackage{fontspec}
+\usepackage{babel}
+\babelprovide[import, main]{vietnamese}
+
+% Thiết lập font
+\setmainfont{Times New Roman} 
+
+\usepackage[a4paper, top=2.5cm, bottom=3cm, left=2.5cm, right=2.5cm]{geometry}
+\usepackage[fontsize=14pt]{scrextend}
+\usepackage{graphicx}
+\usepackage{indentfirst}
+\usepackage{verbatim}
+\usepackage{framed}
+\usepackage{listings}
+\usepackage{xparse}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{calc}
+\usepackage{tikz}
+\usetikzlibrary{calc}
+\usepackage{booktabs}
+\usepackage[numbers]{natbib}
+\usepackage{enumitem}
+\usepackage{ltablex}
+\usepackage{amsmath}
+\usepackage{ragged2e}
+\usepackage{makecell}
+\usepackage{seqsplit}
+\usepackage[none]{hyphenat}
+\sloppy
+
+\usepackage{tabularx}
+\usepackage{array}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\usepackage{caption}
+\captionsetup[figure]{font=it}
+\captionsetup[table]{font=it}
+
+\renewcommand{\thesection}{\arabic{section}}
+
+% ================ FORMAT MỤC LỤC, DANH MỤC HÌNH ẢNH ================
+\usepackage[titles]{tocloft} 
+
+\setlength{\cftbeforechapskip}{3pt}
+\renewcommand{\cftchappresnum}{CHƯƠNG } % Thêm tiền tố
+\renewcommand{\cftchapaftersnum}{:}
+\setlength{\cftchapnumwidth}{90pt}      % Nới rộng khoảng cách để không bị đè 
+
+\renewcommand{\cftsecaftersnum}{.}
+\setlength{\cftsecnumwidth}{30pt}
+\renewcommand{\cftsubsecaftersnum}{.}
+\setlength{\cftsubsecnumwidth}{42pt}
+
+\renewcommand{\cftchapafterpnum}{\vskip -2pt}   % Giãn cách sau mỗi hàng của Chương
+\renewcommand{\cftsecafterpnum}{\vskip -2pt}    % Giãn cách sau mỗi hàng của Section
+\renewcommand{\cftsubsecafterpnum}{\vskip -2pt} % Giãn cách sau mỗi hàng của Subsection
+
+\setlength{\cftbeforefigskip}{-2pt}
+\setlength{\cftbeforetabskip}{-2pt}
+
+\captionsetup{font=normalfont, labelfont=normalfont, justification=centering, singlelinecheck=false}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\NewDocumentCommand{\codeword}{v}{%
+	\texttt{\textcolor{black}{#1}}%
+}
+
+
+% ================ FORMAT TÊN CHƯƠNG, ĐỀ MỤC ================
+\usepackage{titlesec}
+
+% 1. FORMAT TÊN CHƯƠNG CÓ SỐ (Chương 1, Chương 2...)
+\titleformat{\chapter}[block]
+{\normalfont\fontsize{18pt}{28pt}\bfseries\centering\selectfont}      
+{\MakeUppercase{\chaptername}~\thechapter:}
+{0.5em}
+{\MakeUppercase}
+\titlespacing*{\chapter}{0pt}{-10pt}{20pt}
+
+% 2. FORMAT CHO CHƯƠNG KHÔNG SỐ (ĐỒNG BỘ: Mục lục, Danh mục hình ảnh, Danh mục bảng...)
+\titleformat{name=\chapter,numberless}[block]
+{\normalfont\fontsize{18pt}{28pt}\bfseries\centering\selectfont} 
+{} 
+{0pt}
+{\MakeUppercase} 
+\titlespacing*{name=\chapter,numberless}{0pt}{-10pt}{20pt}
+
+% 3. FORMAT CÁC TÊN ĐỀ MỤC (Đã chỉnh lại khoảng cách dòng tỷ lệ chuẩn với cỡ chữ để tránh lỗi dính chữ)
+\titleformat{\section}
+{\normalfont\fontsize{16pt}{18pt}\bfseries\selectfont}
+{\thesection}
+{1em}
+{}
+
+\titleformat{\subsection}
+{\normalfont\fontsize{14pt}{16pt}\bfseries\selectfont}
+{\thesubsection}
+{1em}
+{}
+
+\titleformat{\subsubsection}
+{\normalfont\fontsize{14pt}{16pt}\bfseries\itshape\selectfont}
+{\thesubsubsection}
+{1em}
+{}
+
+% Cho Section (Mục 2.1)
+\titlespacing*{\section}{0pt}{5pt}{5pt} % Hạ khoảng trên xuống 10pt, khoảng dưới xuống 5pt
+
+% Cho Subsection (Mục 2.1.1)
+\titlespacing*{\subsection}{0pt}{4pt}{4pt}
+
+% Cho Subsubsection
+\titlespacing*{\subsubsection}{0pt}{3pt}{3pt}
+
+\usepackage{enumitem}
+\setlist{
+	nosep, 
+	leftmargin=1.75\parindent, % Tổng lề trái của cả khối chữ (bạn có thể tăng lên 2\parindent nếu muốn chữ thụt sâu nữa)
+	itemindent=0pt,
+	labelsep=1em            % Khoảng cách vừa vặn từ dấu chấm đến chữ nội dung
+}
+
+% Thụt đầu dòng
+\setlength{\parindent}{1cm}
+
+% Giãn cách
+\renewcommand{\baselinestretch}{1.2} % Giãn dòng toàn bài (Luận văn tiếng Việt thường dùng 1.2 đến 1.5)
+\setlength{\parskip}{6pt}            % Giãn cách giữa các đoạn văn là 6pt
+
+\usepackage{hyperref}
+\usepackage{xurl}
+\hypersetup{
+	colorlinks=true,      % Đổi màu chữ thay vì đóng khung đỏ/xanh quanh link
+	linkcolor=black,       % Màu link nội bộ (mục lục, hình vẽ, v.v.)
+	citecolor=black,       % Màu link trích dẫn [1], [2]
+	urlcolor=blue         % Màu link trang web ngoài
+}
+
+
+\begin{document}
+
+% --- Trang bìa ---
+\thispagestyle{empty}
+
+\begin{tikzpicture}[remember picture, overlay]
+	\draw[line width=2pt]
+	($(current page.north west) + (2cm,-2cm)$)
+	rectangle
+	($(current page.south east) + (-2cm,2cm)$);
+\end{tikzpicture}
+
+
+\begin{center}
+	\vspace*{-1cm}
+	{\normalsize ĐẠI HỌC BÁCH KHOA HÀ NỘI}\\[0.0cm]
+	{\scalebox{1}[1] \large \textbf{TRƯỜNG CÔNG NGHỆ THÔNG TIN VÀ TRUYỀN THÔNG}}\\[1.5cm]
+
+	\begin{figure} [H]
+		\centering
+		\includegraphics[width=0.2\linewidth]{logo}
+		\\[1.0cm]
+	\end{figure}
+
+	{\Huge \textbf{ĐỒ ÁN MÔN HỌC}}\\[0.25cm]
+	{\Large \textbf{HỌC PHẦN: IOT VÀ ỨNG DỤNG (IT4735)}}\\[1cm]
+	{\large \textbf{ĐỀ TÀI: HỆ THỐNG GIÁM SÁT\\VÀ CHỮA CHÁY THÔNG MINH}}\\[1.5cm]
+
+	\begin{center}
+		\begin{tabular}{ll}
+			\textbf{Nhóm thực hiện:}       & Nhóm 13                     \\
+			\textbf{Lớp:}                  & 172929                      \\
+			\textbf{Sinh viên thực hiện:}
+			                               & Nguyễn Đình Kiên - 20235356 \\
+			                               & Nguyễn Đức Lâm - 20235360   \\
+			                               & Phạm Đức Dũng - 20235307    \\ [0.25cm]
+			\textbf{Giảng viên hướng dẫn:} & ThS. Lê Bá Vui              \\[0.5cm]
+		\end{tabular}
+	\end{center}
+
+	\vfill
+	{\textit{Hà Nội, tháng 12 năm 2026}}
+\end{center}
+
+\newpage
+\pagenumbering{arabic}
+\tableofcontents
+\newpage
+
+\section*{PHÂN CÔNG CÔNG VIỆC}
+\begin{tabularx}{\textwidth}{|p{4cm}|p{10cm}|}
+	\hline
+	\textbf{Thành viên} & \textbf{Nhiệm vụ} \\
+	\hline
+	Nguyễn Đình Kiên & Xây dựng và lập trình phần cứng, hạ tầng (Mosquitto, Docker), quản lý toàn bộ dự án, bao gồm kho mã nguồn Git \\ 
+	\hline
+	Phạm Đức Dũng & Xây dựng server backend, thiết kế cơ sở dữ liệu  \\
+	\hline
+	Nguyễn Đức Lâm & Xây dựng giao diện người dùng (Frontend) \\  
+	\hline
+\end{tabularx}
+
+\newpage
+
+\section{MỞ ĐẦU}
+
+\subsection{Đặt vấn đề}
+Hỏa hoạn và rò rỉ khí gas tại các không gian khép kín như phòng thí nghiệm, nhà trọ, chung cư mini hay các kho hàng nhỏ luôn tiềm ẩn nguy cơ thiệt hại nghiêm trọng về người và tài sản do công tác phát hiện và ứng phó ban đầu thường bị chậm trễ. Phần lớn các thiết bị báo cháy giá rẻ trên thị trường hiện nay chỉ dừng lại ở mức phát còi báo động tại chỗ, thiếu cơ chế dập lửa ban đầu hoặc không thể thông báo từ xa cho người quản lý khi vắng mặt.
+
+Ngược lại, nhiều giải pháp IoT hiện nay lại đưa toàn bộ logic đánh giá ngưỡng và kích hoạt chấp hành lên máy chủ đám mây. Cách tiếp cận này tạo ra hai điểm hỏng đơn lẻ nguy hiểm: khi xảy ra sự cố cháy làm gián đoạn điện lưới hoặc mất kết nối Wi-Fi/Internet, hệ thống hoàn toàn tê liệt. Ngoài ra, hiện tượng báo động giả do nhiễu cảm biến thoáng qua, hoặc nguy cơ mất an toàn khi đóng rơ-le máy bơm điện trong môi trường đang rò rỉ khí gas dễ cháy cũng là những vấn đề kỹ thuật thực tế cần được giải quyết triệt để ngay từ bước thiết kế.
+
+\subsection{Mục tiêu dự án}
+Đồ án hướng tới thiết kế, xây dựng hệ thống giám sát và chữa cháy thông minh theo kiến trúc Edge-first (ưu tiên xử lý an toàn tại biên) với các mục tiêu cụ thể như sau:
+
+Thứ nhất, phát hiện sớm ngọn lửa (cảm biến lửa hồng ngoại IR) và rò rỉ khí gas dễ cháy (MQ-2), kết hợp theo dõi nhiệt độ, độ ẩm môi trường (DHT11) trực tiếp trên vi điều khiển ESP32-DevKit.
+
+Thứ hai, đảm bảo an toàn cục bộ: xác nhận nguy cơ qua nhiều chu kỳ liên tiếp để chống báo giả, tự động bật còi, LED trạng thái và máy bơm dập cháy khi xác nhận cháy, đồng thời khóa cứng máy bơm nước khi phát hiện rò rỉ khí gas đề phòng cháy nổ do tia lửa điện, hoạt động bình thường cả khi mất hoàn toàn Wi-Fi hoặc máy chủ.
+
+Thứ ba, truyền dữ liệu đo và sự kiện qua kênh mã hóa MQTTS (TLS 1.2 + xác thực hai chiều mTLS) về máy chủ trung tâm NestJS + PostgreSQL, tự động quản lý vòng đời sự cố và gửi thông báo đẩy tức thời qua Firebase Cloud Messaging (FCM).
+	
+Cuối cùng, cung cấp ứng dụng web React PWA cài đặt được trên máy tính và điện thoại để giám sát trực tiếp, xem biểu đồ, tra cứu lịch sử sự cố, cấu hình ngưỡng từ xa và điều khiển máy bơm/tắt còi.
+
+\subsection{Phạm vi dự án và điều chỉnh tiến độ}
+Hệ thống tập trung vào mô hình giám sát và chữa cháy quy mô thử nghiệm với nguồn điện áp thấp an toàn (máy bơm mini DC 12V), gồm đầy đủ 4 giai đoạn cốt lõi: (1) Firmware an toàn cục bộ trên ESP32-DevKit; (2) Hạ tầng Mosquitto mTLS, PostgreSQL và NestJS MQTT Ingest; (3) Thông báo đẩy FCM Web Push và React PWA giám sát; (4) Điều khiển từ xa, cấu hình ngưỡng động và quản trị thiết bị/người dùng.
+
+Ở bản đề cương ban đầu, nhóm có dự kiến bổ sung cụm ESP32-CAM để chụp ảnh hiện trường gửi qua HTTP. Tuy nhiên, trong quá trình triển khai thực tế, do giới hạn về chi phí và hướng đến tập trung tối đa nguồn lực cho độ ổn định và an toàn của hệ thống, bảo mật mTLS/JWT, nhóm đã cắt giảm phần camera ESP32-CAM trên toàn bộ hệ thống.
+
+
+
+\section{PHÂN TÍCH YÊU CẦU}
+
+\subsection{Đối tượng người dùng và các tác nhân}
+Hệ thống phục vụ trực tiếp các hộ gia đình, nhà trọ, chung cư mini và các kho bãi quy mô nhỏ. Các tác nhân tham gia hệ thống gồm:
+\begin{itemize}
+	\item \textbf{Người vận hành (OPERATOR):} Đăng nhập React PWA, nhận thông báo đẩy FCM Web Push, xem Dashboard trực tiếp, biểu đồ cảm biến, lịch sử sự cố và gửi lệnh bật/tắt bơm hoặc tắt còi từ xa.
+	\item \textbf{Quản trị viên (ADMIN):} Có toàn bộ quyền của OPERATOR, bổ sung quyền cấu hình ngưỡng cảm biến/thời gian bơm từ xa và quản lý danh sách thiết bị IoT, tài khoản người dùng.
+	\item \textbf{Bộ điều khiển biên ESP32 (CONTROLLER):} Đọc cảm biến mỗi 1 giây, chạy máy trạng thái phát hiện cháy và điều khiển bơm cục bộ, truyền dữ liệu và nhận lệnh qua MQTTS.
+	\item \textbf{Dịch vụ FCM:} Chuyển phát thông báo đẩy một chiều từ Backend tới Service Worker của trình duyệt/điện thoại người dùng.
+\end{itemize}
+
+\subsection{Yêu cầu chức năng}
+\begin{tabularx}{\textwidth}{|p{1.6cm}|X|p{2.8cm}|}
+	\hline
+	\textbf{Mã} & \textbf{Mô tả yêu cầu chức năng}                                                                                                                      & \textbf{Thành phần} \\
+	\hline
+	FR-01        & Đọc cảm biến lửa IR và khí gas MQ-2 mỗi 1s (lấy trung bình 5 mẫu), bỏ qua cảm biến gas trong 60s làm nóng; đọc DHT11 mỗi 2s để theo dõi môi trường.   & ESP32               \\
+	\hline
+	FR-02        & Xác nhận nguy cơ cháy/gas qua N chu kỳ liên tiếp để chống báo giả; điều khiển còi báo động và LED trạng thái tại chỗ.                                 & ESP32               \\
+	\hline
+	FR-03       & Tự động bật, giữ bơm và ngắt bảo vệ mô-tơ khi có cháy; khóa cứng máy bơm khi chỉ phát hiện rò gas.                                                    & ESP32               \\
+	\hline
+	FR-04       & Gửi telemetry định kỳ 5s, event khi chuyển trạng thái và status (retained + LWT) qua MQTTS.                                                           & ESP32, Mosquitto    \\
+	\hline
+	FR-05       & Tiếp nhận gói MQTT vào PostgreSQL theo thời gian máy chủ; tự động tạo và cập nhật bản ghi incidents mới.                                              & Backend, PostgreSQL \\
+	\hline
+	FR-06       & Quản lý FCM Token khi đăng nhập/đăng xuất và gửi thông báo đẩy FCM trực tiếp khi chuyển trạng thái sự cố.                                             & PWA, Backend, FCM   \\
+	\hline
+	FR-07       & React PWA: đăng nhập, dashboard trực tiếp, biểu đồ cảm biến, lịch sử sự cố, lệnh điều khiển; nhận cảnh báo đẩy từ FCM để thông báo người dùng.        & React PWA, Backend  \\
+	\hline
+	FR-08       & Giám sát trạng thái ONLINE/OFFLINE của thiết bị qua MQTT LWT và bộ quét quá hạn 90s.                                                                  & Backend, Mosquitto  \\
+	\hline
+	FR-09       & Điều khiển bật tắt bơm (hẹn giờ tối đa 60s) và còi từ xa, có kiểm tra an toàn trên ESP32, phản hồi 2 chiều từ máy chủ và ESP32, timeout 10s.          & PWA, Backend, ESP32 \\
+	\hline
+	FR-10       & Báo cháy/dừng khẩn cấp tại chỗ (giữ 5s đề phòng kích hoạt nhầm), nút mở cấu hình Wi-Fi (giữ 5s).                                                      & ESP32, PWA, Backend \\
+	\hline
+	FR-11       & Cập nhật từ xa ngưỡng cảm biến và thời gian bơm qua bản tin MQTT fire/\{id\}/config cấu hình retained, lưu bền vững vào NVS (Preferences) trên ESP32. & PWA, Backend, ESP32 \\
+	\hline
+	FR-12       & Chức năng quản trị ADMIN cho phép thêm/sửa/xóa thiết bị IoT và quản lý tài khoản, vai trò người dùng.                                                 & React PWA, Backend  \\
+	\hline
+	\caption{Bảng yêu cầu chức năng của hệ thống}
+\end{tabularx}
+
+\subsection{Yêu cầu phi chức năng}
+\begin{tabularx}{\textwidth}{|p{1.8cm}|p{3.2cm}|X|}
+	\hline
+	\textbf{Mã} & \textbf{Hạng mục}          & \textbf{Yêu cầu định lượng}                                                                                                                            \\
+	\hline
+	NFR-01      & Phản ứng an toàn cục bộ    & Từ khi xác nhận đủ 5s lửa đến khi bật còi, LED và relay bơm: dưới 1s (kể cả khi mất hoàn toàn Wi-Fi/Server).                                           \\
+	\hline
+	NFR-02      & Độ trễ cảnh báo từ xa      & Từ khi ESP32 chuyển trạng thái cảnh báo đến khi điện thoại nhận FCM Web Push: dưới 5s.                                                                 \\
+	\hline
+	NFR-03      & Độ trễ lệnh điều khiển     & Lệnh bật/tắt từ PWA tới khi ESP32 thực thi và gửi lại xác nhận: dưới 2s (timeout tối đa 10s).                                                          \\
+	\hline
+	NFR-04      & Chu kỳ gửi và lưu trữ      & Gửi telemetry mỗi 5s ở trạng thái bình thường, 1s khi sự cố; lưu trữ lịch sử tối thiểu 30 ngày và tự động dọn dẹp hằng ngày hoặc khi khởi động server. \\
+	\hline
+	NFR-05      & Độ ổn định và độ tin cậy   & Thiết bị có thể chạy liên tục mà không cần người dùng can thiệp reset.                                                                                 \\
+	\hline
+	NFR-06      & Bảo mật kênh truyền và API & Tất cả kết nối ESP32 đến Broker dùng MQTTS; tất cả API nghiệp vụ áp dụng JWT + RBAC + Rate Limiting.                                                   \\
+	\hline
+	NFR-07      & Chịu lỗi phần cứng         & Hardware Watchdog 10s tự reset về trạng thái an toàn nếu treo; tự ngắt bảo vệ bơm sau tối đa 60s chạy liên tục.                                        \\
+	\hline
+	\caption{Bảng yêu cầu phi chức năng}
+\end{tabularx}
+
+\subsection{Sơ đồ Use Case tổng quan}
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.8\linewidth]{images/UC}
+	\caption{Sơ đồ use case tổng quan hệ thống}
+	\label{fig:uc}
+\end{figure}
+
+
+\newpage
+
+\section{THIẾT KẾ HỆ THỐNG}
+
+\subsection{Kiến trúc tổng thể}
+Hệ thống được thiết kế theo mô hình kiến trúc với 4 tầng chính:
+\begin{enumerate}
+	\item \textbf{Tầng Thiết bị:} Gồm ESP32-DevKit kết nối trực tiếp cảm biến lửa IR KY-026, cảm biến khí gas MQ-2, cảm biến nhiệt độ - độ ẩm DHT11, 2 nút nhấn cứng và cụm chấp hành là máy bơm được kết nối qua relay, còi chip và đèn LED.
+	\item \textbf{Tầng Mạng và Truyền thông:} Mạng Wi-Fi 2.4 GHz nội bộ kết hợp Mosquitto MQTT Broker. Cổng 8883 mở trong LAN sử dụng MQTTS TLS 1.2 + mTLS cho thiết bị; cổng 1883 chỉ lắng nghe nội bộ Docker cho Backend.
+	\item \textbf{Tầng Máy chủ và Lưu trữ:} Máy chủ NestJS (Node.js) kết nối PostgreSQL 17 có vai trò quản lý sự cố, xác thực JWT/RBAC, phát lệnh MQTT và gọi trực tiếp FCM để gửi thông báo đẩy tới người dùng.
+	\item \textbf{Tầng Ứng dụng Người dùng:} Ứng dụng React PWA hoạt động trên cả máy tính và thiết bị di động, phục vụ giám sát và điều khiển hệ thống từ xa.
+\end{enumerate}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/SystemDiagram}
+	\caption{Sơ đồ kiến trúc hệ thống}
+	\label{fig:systemdiagram}
+\end{figure}
+
+\subsection{Mô tả luồng nghiệp vụ}
+\subsubsection{Phát hiện cháy, dập lửa, gửi cảnh báo tới người dùng}
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/sd1}
+	\caption{Sơ đồ tuần tự nghiệp vụ phát hiện đám cháy}
+	\label{fig:sd1}
+\end{figure}
+
+\subsubsection{Điều khiển bơm từ xa}
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/sd2}
+	\caption{Sơ đồ tuần tự nghiệp vụ điều khiển bơm từ xa}
+	\label{fig:sd2}
+\end{figure}
+
+\subsubsection{Đồng bộ cấu hình từ xa}
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/sd3}
+	\caption{Sơ đồ tuần tự nghiệp vụ đồng bộ cấu hình}
+	\label{fig:sd3}
+\end{figure}
+
+\subsubsection{Xác thực người dùng (JWT)}
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/sd4}
+	\caption{Sơ đồ tuần tự nghiệp vụ xác thực}
+	\label{fig:sd4}
+\end{figure}
+
+
+\newpage
+\subsection{Lựa chọn công nghệ}
+\begin{tabularx}{\textwidth}{|p{3cm}|p{3.2cm}|X|}
+	\hline
+	\textbf{Hạng mục}            & \textbf{Phương án}         & \textbf{Lý do lựa chọn }                                                                                                                \\
+	\hline
+	Vi điều khiển                & ESP32-DevKit               & Tích hợp Wi-Fi, ADC1 12-bit, hỗ trợ mTLS (mbedTLS) và NVS với chi phí hợp lý.                                                           \\
+	\hline
+	Giao thức Thiết bị - Server  & MQTTS (TLS 1.2 + mTLS)     & Phù hợp môi trường trong nhà có sẵn WiFi, điều khiển hai chiều độ trễ thấp, tiết kiệm tài nguyên, có LWT phát hiện mất kết nối tức thì. \\
+	\hline
+	Cơ sở dữ liệu                & PostgreSQL 17              & Đáp ứng dữ liệu quan hệ chặt chẽ.                                                                                                       \\
+	\hline
+	Ứng dụng Backend             & NestJS (framework Node.js) & Nhẹ, xử lý đồng thời tốt nhờ Event Loop, hệ sinh thái phong phú.                                                                         \\
+	\hline
+	Ứng dụng Frontend người dùng & React PWA                  & Hoạt động đồng thời trên nhiều nền tảng (Web, Android, iOS,...), hỗ trợ PWA tốt, tiết kiệm chi phí xây dựng.                            \\
+	\hline
+	\caption{Các công nghệ được lựa chọn}
+\end{tabularx}
+
+\subsection{Danh mục vật tư và Sơ đồ đấu nối phần cứng}
+
+\subsubsection{Danh mục vật tư}
+\begin{tabularx}{\textwidth}{|p{0.75cm}|p{4.3cm}|p{0.6cm}|p{2.0cm}|X|}
+	\hline
+	\textbf{STT} & \textbf{Tên linh kiện} & \textbf{SL} & \textbf{Thành tiền} & \textbf{Thông số, đặc tính}                                        \\
+	\hline
+	
+	1 & ESP32-DevKit V1 (kèm board mở rộng) & 1 & 199.000đ  & Wi-Fi 2.4 GHz, nhiều chân ADC1, hỗ trợ mTLS. \\
+	\hline
+	
+	2 & Cảm biến lửa IR KY-026 & 1 & 17.000đ & Hỗ trợ đầu ra analog để lọc nhiễu 5 mẫu. \\
+	\hline
+	
+	3 & Cảm biến khí MQ-2 & 1 & 45.000đ & Nhạy với khí gas LPG/Butane (200--10.000 ppm). \\
+	\hline
+	
+	4 & Cảm biến Nhiệt độ \& độ ẩm DHT11 & 1 & 38.000đ & Giao tiếp số 1 dây, đo nhiệt độ/độ ẩm môi trường. \\
+	\hline
+	
+	5 & Module Relay 2 kênh 5V & 1 & 34.000đ & Có cách ly quang bảo vệ ESP32 khỏi xung đóng cắt. Thực tế chỉ cần 1 kênh, ở đây nhóm tận dụng đồ có sẵn. \\
+	\hline
+	
+	6 & Máy bơm DC 12V + ống & 1 & 47.000đ & Điện áp thấp an toàn cho môi trường thử nghiệm. \\
+	\hline
+	
+	7 & Nguồn 12V - 2A & 1 & 84.000đ & Cấp nguồn cho toàn bộ hệ thống. \\
+	\hline
+	8 & Module hạ áp DC-DC LM2596 & 1 & 18.000đ & Hạ nguồn từ 12V xuống 5V, cung cấp điện cho ESP32 và các cảm biến. \\
+	\hline
+	
+	9 & Còi 5V, LED, 2 nút nhấn, điện trở ($330\Omega, 10\,\text{k}\Omega, 20\,\text{k}\Omega$) & 1 bộ & 35.000đ  & Cầu chia áp MQ-2 và điều khiển, báo hiệu tại biên. \\
+	\hline
+	
+	10 & Breadboard, hộp nhựa, dây nối & 1 bộ & 50.000đ & Lắp đặt, cố định mạch gọn gàng \\
+	\hline
+	
+	\multicolumn{3}{|r|}{\textbf{Tổng cộng}} & \textbf{567.000đ} & \\
+	\hline
+	
+	\caption{Danh mục vật tư phần cứng}
+\end{tabularx}
+
+\subsubsection{Danh sách chân kết nối và sơ đồ đấu nối}
+\begin{tabularx}{\textwidth}{|p{3cm}|p{2.0cm}|p{2cm}|X|}
+	\hline
+	\textbf{Thiết bị ngoại vi} & \textbf{Chân ESP32} & \textbf{Loại tín hiệu} & \textbf{Ghi chú}                                                                                                                  \\
+	\hline
+	Cảm biến lửa (analog)      & GPIO34              & INPUT (ADC1)           & Cấp nguồn 3.3V, đảo ngược \texttt{4095 - raw} trong code.                                                                         \\
+	\hline
+	Cảm biến gas MQ-2 (analog) & GPIO32              & INPUT (ADC1)           & Chỉ dùng ADC1 (tránh xung đột Wi-Fi); qua cầu chia áp $10\,\text{k}\Omega + 20\,\text{k}\Omega$ đảm bảo điện áp đầu ra dưới 3,3V. \\
+	\hline
+	Cảm biến DHT11             & GPIO4               & Một dây (Single wire)  & Cấp 3.3V, đọc mỗi 2s (chỉ giám sát môi trường, không kích hoạt bơm/còi).                                                          \\
+	\hline
+	Relay máy bơm nước         & GPIO26              & OUTPUT                 & Nguồn cho bơm lấy trực tiếp từ nguồn 12V đầu vào, qua cổng NO trên module.                                                        \\
+	\hline
+	Còi báo động (Buzzer)      & GPIO27              & OUTPUT                 &                                                                                                                                   \\
+	\hline
+	LED cảnh báo cháy          & GPIO25              & OUTPUT                 & Nối tiếp điện trở $330\,\Omega$.                                                                                                  \\
+	\hline
+	LED hệ thống / mạng        & GPIO2               & OUTPUT                 & LED xanh tích hợp. Nếu dùng LED rời cũng phải đi qua điện trở như trên.                                                           \\
+	\hline
+	Nút cấu hình Wi-Fi         & GPIO33              & INPUT PULLUP           & Active LOW nối GND; giữ 5s để mở Access Point cấu hình WiFi                                                                       \\
+	\hline
+	Nút báo cháy / dừng        & GPIO14              & INPUT PULLUP           & Nút kích thước lớn hơn để dễ nhận biết, Active LOW nối GND; giữ 5s kích hoạt hoặc dừng báo động \& bơm.                           \\
+	\hline
+	Nguồn đầu vào 5V           & 5V                  &            & Nguồn điện 12V đi qua mạch hạ áp 5V để cấp nguồn cho ESP32 và các cảm biến.                           \\
+	\hline
+	\caption{Bảng chân kết nối phần cứng ESP32}
+\end{tabularx}
+
+Trong hệ thống, nguồn cấp cho các mạch điện là nguồn 5V DC được hạ áp qua module hạ áp LM2596, tinh chỉnh bằng biến trở, giúp bảo vệ mạch điện không bị hư hỏng do quá điện áp định mức. Đồng thời, máy bơm được điều khiển thông qua relay đóng ngắt thay vì kết nối trực tiếp tới ESP32 do điện áp ở GPIO Output rất yếu, không đủ để kích hoạt máy bơm. Các cảm biến lửa, nhiệt độ - độ ẩm sử dụng nguồn điện đầu vào 3.3V, trong khi cảm biến khí gas sử dụng nguồn 5V. Do sử dụng nguồn 5V nên đầu ra cảm biến gas cần đi qua mạch phân áp sử dụng 2 điện trở 10K và 20K như hình vẽ để đảm bảo đầu ra không vượt mức giới hạn 3.3V của GPIO Input ESP32. 
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/wiring-diagram}
+	\caption{Sơ đồ kết nối mạch điện}
+	\label{fig:wiring-diagram}
+\end{figure}
+
+\subsection{Thiết kế giao thức truyền thông MQTT và Thông báo FCM}
+\begin{tabularx}{\textwidth}{|p{3.7cm}|p{2cm}|p{0.8cm}|p{1.3cm}|X|}
+	\hline
+	\textbf{Topic}        & \textbf{Chiều}     & \textbf{QoS} & \textbf{Retain} & \textbf{Mục đích}                                            \\
+	\hline
+
+	fire/\{id\}/telemetry & ESP32 $\to$ Server & 0            & Không           & Gửi cảm biến \& trạng thái bơm/còi (5s NORMAL, 1s sự cố).    \\
+	\hline
+
+	fire/\{id\}/event     & ESP32 $\to$ Server & 1            & Không           & Thông báo tức thì mỗi khi system\_state chuyển trạng thái.   \\
+	\hline
+
+	fire/\{id\}/status    & ESP32 $\to$ Server & 1            & Có              & Heartbeat 30s (online: true) và LWT (online: false).         \\
+	\hline
+
+	fire/\{id\}/cmd       & Server $\to$ ESP32 & 1            & Không           & Lệnh điều khiển từ xa (PUMP\_ON, PUMP\_OFF, SILENCE\_ALARM). \\
+	\hline
+
+	fire/\{id\}/cmd/ack   & ESP32 $\to$ Server & 1            & Không           & Kết quả EXECUTED hoặc REJECTED kèm reject\_reason.           \\
+	\hline
+
+	fire/\{id\}/config    & Server $\to$ ESP32 & 1            & Có              & Đồng bộ 5 tham số ngưỡng cảm biến \& thời gian bơm.          \\
+	\hline
+
+	\caption{Danh sách MQTT Topic và cấu hình QoS/Retain}
+\end{tabularx}
+
+\textbf{Cơ chế chống gửi lặp FCM:} Backend chỉ gọi \texttt{firebase-admin} gửi Web Push đúng tại các mốc chuyển trạng thái, không gửi theo chu kỳ telemetry. Mỗi thông báo đính kèm \texttt{data.url = "/incidents/\{id\}"} để Service Worker mở thẳng chi tiết sự cố và tự động vô hiệu hóa token chết khi FCM báo UNREGISTERED.
+
+\subsection{Thiết kế Cơ sở dữ liệu PostgreSQL}
+Cơ sở dữ liệu PostgreSQL gồm 8 bảng quản lý bằng TypeORM migrations, sử dụng dấu thời gian timestamptz (UTC) và tách biệt bảng dữ liệu chuỗi thời gian chỉ ghi thêm (sensor\_readings) khỏi các bảng quản trị.
+
+\subsubsection{Sơ đồ thực thể liên kết}
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/erd}
+	\caption{Sơ đồ thực thể liên kết hệ thống}
+	\label{fig:erd}
+\end{figure}
+
+\subsubsection{Bảng users (Tài khoản người dùng)}
+\begin{tabularx}{\textwidth}{|p{2.9cm}|p{3.0cm}|p{3.6cm}|X|}
+	\hline
+	\textbf{Tên trường} & \textbf{Kiểu dữ liệu} & \textbf{Ràng buộc} & \textbf{Mô tả / Ghi chú} \\
+	\hline
+	user\_id & bigint (identity) & PK & Khóa chính người dùng. \\
+	\hline
+	username & varchar(50) & UNIQUE, NOT NULL & Tên đăng nhập duy nhất. \\
+	\hline
+	password\_hash & varchar(255) & NOT NULL & Mã băm mật khẩu (bcrypt). \\
+	\hline
+	full\_name & varchar(100) & NOT NULL & Tên hiển thị của người dùng. \\
+	\hline
+	role & varchar(20) & NOT NULL, CHECK (ADMIN, OPERATOR) & Vai trò phân quyền. \\
+	\hline
+	is\_active & boolean & NOT NULL, DEFAULT TRUE & Cờ kích hoạt đăng nhập và nhận push. \\
+	\hline
+	created\_at & timestamptz & NOT NULL, DEFAULT NOW() & Thời điểm tạo tài khoản. \\
+	\hline
+	\caption{Đặc tả bảng users}
+\end{tabularx}
+
+\subsubsection{Bảng fcm\_tokens (Mã thiết bị nhận Web Push FCM)}
+\begin{tabularx}{\textwidth}{|p{2.9cm}|p{3.0cm}|p{3.6cm}|X|}
+	\hline
+	\textbf{Tên trường} & \textbf{Kiểu dữ liệu} & \textbf{Ràng buộc} & \textbf{Mô tả / Ghi chú} \\
+	\hline
+	token\_id & bigint (identity) & PK & Khóa chính bản ghi token. \\
+	\hline
+	user\_id & bigint & NOT NULL, FK $\to$ users(user\_id) ON DELETE CASCADE & Chủ sở hữu phiên đang đăng nhập. \\
+	\hline
+	token & varchar(512) & UNIQUE, NOT NULL & Mã đăng ký Firebase Web Push. \\
+	\hline
+	device\_label & varchar(100) & NULL & Nhãn trình duyệt hoặc điện thoại (tùy chọn). \\
+	\hline
+	is\_active & boolean & NOT NULL, DEFAULT TRUE & Đặt FALSE khi đăng xuất hoặc FCM báo UNREGISTERED. \\
+	\hline
+	updated\_at & timestamptz & NOT NULL, DEFAULT NOW() & Thời điểm làm mới token gần nhất. \\
+	\hline
+	\caption{Đặc tả bảng fcm\_tokens}
+\end{tabularx}
+
+\subsubsection{Bảng devices (Danh sách bo mạch IoT)}
+\begin{tabularx}{\textwidth}{|p{2.9cm}|p{3.0cm}|p{3.6cm}|X|}
+	\hline
+	\textbf{Tên trường} & \textbf{Kiểu dữ liệu} & \textbf{Ràng buộc} & \textbf{Mô tả / Ghi chú} \\
+	\hline
+	device\_id & varchar(50) & PK & Trùng với MQTT username / mTLS CN (ví dụ dk-01). \\
+	\hline
+	device\_type & varchar(20) & NOT NULL, CHECK (CONTROLLER) & Loại bo mạch điều khiển. \\
+	\hline
+	device\_name & varchar(100) & NOT NULL & Tên hiển thị thiết bị. \\
+	\hline
+	zone\_code & varchar(50) & NOT NULL & Mã khu vực lắp đặt (ví dụ zone-01). \\
+	\hline
+	status & varchar(10) & NOT NULL, DEFAULT OFFLINE, CHECK (ONLINE, OFFLINE) & Trạng thái kết nối trực tiếp của thiết bị. \\
+	\hline
+	last\_seen\_at & timestamptz & NULL & Thời điểm nhận gói MQTT trực tiếp (không phải retain) gần nhất. \\
+	\hline
+	created\_at & timestamptz & NOT NULL, DEFAULT NOW() & Thời điểm đăng ký thiết bị. \\
+	\hline
+	\caption{Đặc tả bảng devices}
+\end{tabularx}
+
+\subsubsection{Bảng device\_configs (Cấu hình ngưỡng và thời gian bơm)}
+\begin{tabularx}{\textwidth}{|p{3.4cm}|p{2.5cm}|p{3.6cm}|X|}
+	\hline
+	\textbf{Tên trường} & \textbf{Kiểu dữ liệu} & \textbf{Ràng buộc} & \textbf{Mô tả / Ghi chú} \\
+	\hline
+	device\_id & varchar(50) & PK, FK $\to$ devices(device\_id) ON DELETE CASCADE & Liên kết 1--1 với thiết bị điều khiển. \\
+	\hline
+	flame\_trigger\_level & int & NOT NULL, DEFAULT 2500, CHECK (500--4000) & Ngưỡng ADC kích hoạt báo cháy (đã đảo chiều). \\
+	\hline
+	gas\_threshold & int & NOT NULL, DEFAULT 2200, CHECK (300--4000) & Ngưỡng ADC kích hoạt cảnh báo khí gas MQ-2. \\
+	\hline
+	confirm\_cycles\_n & int & NOT NULL, DEFAULT 5, CHECK (3--20) & Số giây liên tiếp vượt ngưỡng để xác nhận báo động. \\
+	\hline
+	max\_pump\_duration\_sec & int & NOT NULL, DEFAULT 60, CHECK (5--300) & Thời gian chạy liên tục tối đa trước khi ngắt bảo vệ mô-tơ. \\
+	\hline
+	pump\_hold\_sec & int & NOT NULL, DEFAULT 5, CHECK (0--60) & Thời gian giữ bơm thêm sau khi hết lửa để dập tàn. \\
+	\hline
+	updated\_at & timestamptz & NOT NULL, DEFAULT NOW() & Thời điểm cập nhật cấu hình gần nhất. \\
+	\hline
+	\caption{Đặc tả bảng device\_configs}
+\end{tabularx}
+
+\subsubsection{Bảng sensor\_readings (Dữ liệu chuỗi thời gian)}
+\begin{tabularx}{\textwidth}{|p{2.9cm}|p{3.0cm}|p{3.6cm}|X|}
+	\hline
+	\textbf{Tên trường} & \textbf{Kiểu dữ liệu} & \textbf{Ràng buộc} & \textbf{Mô tả / Ghi chú} \\
+	\hline
+	reading\_id & bigint (identity) & PK & Khóa chính bản ghi đo. \\
+	\hline
+	device\_id & varchar(50) & NOT NULL, FK $\to$ devices(device\_id) ON DELETE CASCADE & Thiết bị gửi gói telemetry. \\
+	\hline
+	recorded\_at & timestamptz & NOT NULL, DEFAULT NOW() & Dấu thời gian UTC do máy chủ gán khi tiếp nhận. \\
+	\hline
+	flame & int & NOT NULL, CHECK (0--4095) & Giá trị cảm biến lửa đã chuẩn hóa (cao hơn = nguy hiểm hơn). \\
+	\hline
+	gas & int & NOT NULL, CHECK (0--4095) & Giá trị cảm biến khí gas MQ-2. \\
+	\hline
+	temperature & real & NULL & Nhiệt độ môi trường DHT11 ($^\circ$C, chỉ quan sát). \\
+	\hline
+	humidity & real & NULL & Độ ẩm tương đối DHT11 (\%RH, chỉ quan sát). \\
+	\hline
+	system\_state & varchar(20) & NOT NULL, CHECK (NORMAL, WARNING, ALARM\_GAS, ALARM\_FIRE) & Trạng thái máy trạng thái hiện tại trên ESP32. \\
+	\hline
+	pump\_on & boolean & NOT NULL & Trạng thái đóng/ngắt thực tế của relay máy bơm. \\
+	\hline
+	alarm\_on & boolean & NOT NULL & Trạng thái hoạt động thực tế của còi báo động. \\
+	\hline
+	mq\_warmup & boolean & NOT NULL, DEFAULT FALSE & Cờ báo cảm biến gas đang trong 60s làm nóng. \\
+	\hline
+	pump\_limit & boolean & NOT NULL, DEFAULT FALSE & Cờ báo bơm tự động đã chạm giới hạn bảo vệ mô-tơ. \\
+	\hline
+	manual\_alarm & boolean & NOT NULL, DEFAULT FALSE & Cờ báo đang chốt báo cháy thủ công qua nút GPIO14. \\
+	\hline
+	\caption{Đặc tả bảng sensor\_readings}
+\end{tabularx}
+\textbf{Index bảng sensor\_readings:} Index kết hợp idx\_readings\_device\_time trên (device\_id, recorded\_at DESC) phục vụ truy vấn biểu đồ theo khoảng thời gian và truy vấn DISTINCT ON lấy mẫu mới nhất.
+
+\subsubsection{Bảng incidents (Lịch sử sự cố cháy và rò rỉ gas)}
+\begin{tabularx}{\textwidth}{|p{2.9cm}|p{3.0cm}|p{3.6cm}|X|}
+	\hline
+	\textbf{Tên trường} & \textbf{Kiểu dữ liệu} & \textbf{Ràng buộc} & \textbf{Mô tả / Ghi chú} \\
+	\hline
+	incident\_id & bigint (identity) & PK & Khóa chính sự cố. \\
+	\hline
+	device\_id & varchar(50) & NOT NULL, FK $\to$ devices(device\_id) ON DELETE CASCADE & Thiết bị phát sinh sự cố. \\
+	\hline
+	incident\_type & varchar(20) & NOT NULL, CHECK (FIRE, GAS\_LEAK) & Phân loại sự cố cháy hoặc rò rỉ khí gas. \\
+	\hline
+	severity & varchar(20) & NOT NULL, CHECK (WARNING, ALARM) & Mức độ cảnh báo hoặc báo động. \\
+	\hline
+	status & varchar(20) & NOT NULL, CHECK (OPEN, CLOSED) & Trạng thái đang mở hay đã kết thúc. \\
+	\hline
+	trigger\_source & varchar(20) & NOT NULL, DEFAULT SENSOR, CHECK (SENSOR, MANUAL\_BUTTON) & Nguồn kích hoạt từ cảm biến hay nút cứng GPIO14. \\
+	\hline
+	peak\_flame & int & NOT NULL, DEFAULT 0 & Giá trị lửa đỉnh ghi nhận trong suốt sự cố. \\
+	\hline
+	peak\_gas & int & NOT NULL, DEFAULT 0 & Giá trị khí gas đỉnh ghi nhận trong suốt sự cố. \\
+	\hline
+	pump\_activated & boolean & NOT NULL, DEFAULT FALSE & Đánh dấu máy bơm có được kích hoạt trong sự cố hay không. \\
+	\hline
+	started\_at & timestamptz & NOT NULL, DEFAULT NOW() & Thời điểm bắt đầu sự cố. \\
+	\hline
+	closed\_at & timestamptz & NULL & Thời điểm kết thúc khi trạng thái trở về NORMAL. \\
+	\hline
+	\caption{Đặc tả bảng incidents}
+\end{tabularx}
+\textbf{Index bảng incidents:} Unique Index uq\_one\_open\_incident\_per\_device trên (device\_id) với điều kiện status = OPEN nhằm đảm bảo mỗi thiết bị có tối đa 1 sự cố đang mở tại cùng một thời điểm.
+
+\subsubsection{Bảng device\_commands (Nhật ký lệnh điều khiển từ xa)}
+\begin{tabularx}{\textwidth}{|p{3.0cm}|p{2.6cm}|p{3.6cm}|X|}
+	\hline
+	\textbf{Tên trường} & \textbf{Kiểu dữ liệu} & \textbf{Ràng buộc} & \textbf{Mô tả / Ghi chú} \\
+	\hline
+	command\_id & bigint (identity) & PK & Khóa chính lệnh điều khiển. \\
+	\hline
+	device\_id & varchar(50) & NOT NULL, FK $\to$ devices(device\_id) ON DELETE CASCADE & Thiết bị nhận lệnh. \\
+	\hline
+	issued\_by\newline \_user\_id & bigint & NULL, FK $\to$ users(user\_id) ON DELETE SET NULL & Người dùng gửi lệnh điều khiển. \\
+	\hline
+	command\_type & varchar(20) & NOT NULL, CHECK (PUMP\_ON, PUMP\_OFF, SILENCE\_ALARM) & Loại lệnh điều khiển chấp hành. \\
+	\hline
+	duration\_sec & int & NULL, CHECK (NULL hoặc 1--60) & Thời gian hẹn giờ chạy bơm (chỉ dùng cho PUMP\_ON). \\
+	\hline
+	status & varchar(20) & NOT NULL, CHECK (PENDING, EXECUTED, REJECTED, TIMEOUT) & Trạng thái xử lý lệnh (No-Optimistic-UI). \\
+	\hline
+	reject\_reason & varchar(30) & NULL & Lý do từ chối từ ESP32 (GAS\_HAZARD, PUMP\_LIMIT, NOT\_IN\_ALARM, INVALID). \\
+	\hline
+	issued\_at & timestamptz & NOT NULL, DEFAULT NOW() & Thời điểm phát lệnh từ Backend. \\
+	\hline
+	acked\_at & timestamptz & NULL & Thời điểm nhận phản hồi cmd/ack từ ESP32. \\
+	\hline
+	\caption{Đặc tả bảng device\_commands}
+\end{tabularx}
+\textbf{Index device\_commands:} Unique Index uq\_one\_pending\_cmd\_per\_device trên (device\_id) với điều kiện status = PENDING nhằm chống gửi chồng lệnh khi thiết bị chưa kịp phản hồi.
+
+\subsubsection{Bảng refresh\_tokens (Phiên đăng nhập xoay vòng bằng Cookie)}
+\begin{tabularx}{\textwidth}{|p{2.9cm}|p{3.0cm}|p{3.6cm}|X|}
+	\hline
+	\textbf{Tên trường} & \textbf{Kiểu dữ liệu} & \textbf{Ràng buộc} & \textbf{Mô tả / Ghi chú} \\
+	\hline
+	token\_id & bigint (identity) & PK & Khóa chính bản ghi refresh token. \\
+	\hline
+	user\_id & bigint & NOT NULL, FK $\to$ users(user\_id) ON DELETE CASCADE & Chủ sở hữu phiên đăng nhập. \\
+	\hline
+	token\_hash & char(64) & UNIQUE, NOT NULL & Mã băm SHA-256 của refresh token ngẫu nhiên. \\
+	\hline
+	expires\_at & timestamptz & NOT NULL & Thời điểm hết hạn phiên (mặc định 7 ngày). \\
+	\hline
+	revoked\_at & timestamptz & NULL & Ghi nhận khi xoay vòng, đăng xuất, đổi mật khẩu hoặc khóa tài khoản. \\
+	\hline
+	created\_at & timestamptz & NOT NULL, DEFAULT NOW() & Thời điểm tạo phiên đăng nhập. \\
+	\hline
+	\caption{Đặc tả bảng refresh\_tokens}
+\end{tabularx}
+\textbf{Index bảng refresh\_tokens:} idx\_refresh\_tokens\_user trên (user\_id) và idx\_refresh\_tokens\_expires trên (expires\_at).
+
+\subsection{Danh sách Endpoint REST API}
+Toàn bộ 22 Endpoint API trả về dữ liệu định dạng JSON và chuẩn hóa phản hồi lỗi theo cấu trúc \texttt{\{"error": \{"code", "message"\}\}}.
+
+\begin{tabularx}{\textwidth}{|p{1.8cm}|p{4.5cm}|p{2.9cm}|X|}
+	\hline
+	\textbf{Method} & \textbf{Đường dẫn} & \textbf{Quyền} & \textbf{Chức năng chính} \\
+	\hline
+	
+	GET & /api/health & PUBLIC & Kiểm tra trạng thái DB và MQTT (200/503). \\
+	\hline
+	
+	POST & /api/auth/login & PUBLIC & Đăng nhập (5 req/phút), trả JWT 15 phút + Refresh Cookie 7 ngày. \\
+	\hline
+	
+	POST & /api/auth/refresh & PUBLIC (Cần Cookie) & Xoay vòng Refresh Cookie, cấp lại Access Token mới. \\
+	\hline
+	
+	POST & /api/auth/logout & PUBLIC (Cần Cookie) & Thu hồi Refresh Token trong DB và xóa cookie (204). \\
+	\hline
+	
+	GET / PATCH & /api/auth/me & ADMIN, OPERATOR & Xem hoặc cập nhật tên đăng nhập/tên hiển thị cá nhân. \\
+	\hline
+	
+	POST & /api/auth/\newline change-password & ADMIN, OPERATOR & Đổi mật khẩu (5 req/phút), thu hồi toàn bộ phiên cũ. \\
+	\hline
+	
+	POST / DELETE & /api/fcm-tokens & ADMIN, OPERATOR & Đăng ký hoặc vô hiệu hóa FCM Web Push token. \\
+	\hline
+	
+	GET & /api/status & ADMIN, OPERATOR & PWA poll 3s: trạng thái thiết bị, latest\_reading, stale, open\_incidents. \\
+	\hline
+	
+	GET & /api/devices/\{id\}/\newline readings & ADMIN, OPERATOR & Truy vấn chuỗi thời gian theo limit ($\le 500$) hoặc from/to. \\
+	\hline
+	
+	GET & /api/incidents, /api/incidents/\{id\} & ADMIN, OPERATOR & Danh sách sự cố phân trang và chi tiết sự cố kèm lệnh liên quan. \\
+	\hline
+	
+	POST & /api/devices/\{id\}/\newline commands & ADMIN, OPERATOR & Gửi lệnh PUMP\_ON, PUMP\_OFF, SILENCE\_ALARM (202/409, 20 req/phút). \\
+	\hline
+	
+	GET & /api/commands, /api/commands/\{id\} & ADMIN, OPERATOR & Nhật ký lệnh phân trang và tra cứu trạng thái lệnh theo ID. \\
+	\hline
+	
+	GET & /api/devices/\{id\}/\newline config & ADMIN, OPERATOR & Đọc 5 tham số ngưỡng cảm biến và thời gian bơm hiện tại. \\
+	\hline
+	
+	PUT & /api/devices/\{id\}/\newline config & ADMIN & Cập nhật 5 ngưỡng an toàn và đẩy bản tin retained MQTT. \\
+	\hline
+	
+	GET / POST / PATCH / DELETE & /api/devices, /api/devices/\{id\} & ADMIN & Quản trị CRUD thiết bị CONTROLLER (tự tạo cấu hình mặc định). \\
+	\hline
+	
+	GET / POST / PATCH & /api/users, /api/users/\{id\} & ADMIN & Quản trị danh sách, tạo tài khoản và cập nhật vai trò/trạng thái. \\
+	\hline
+	
+	\caption{Danh sách Endpoint REST API của hệ thống}
+\end{tabularx}
+
+
+
+\subsection{Thiết kế Bảo mật}
+Hệ thống triển khai bảo vệ đồng bộ theo 4 yêu cầu CIA mở rộng:
+
+\textbf{Bí mật (Confidentiality):} Mã hóa toàn bộ kênh ESP32 - Mosquitto bằng MQTTS TLS 1.2 (:8883), mã hóa web bằng HTTPS Tunnel; băm mật khẩu bằng bcrypt và Refresh Token bằng SHA-256; không lưu bí mật (.env) lên Git (loại trừ bằng .gitignore và .dockerignore).
+
+\textbf{Xác thực \& Toàn vẹn (Authenticity \& Integrity):} Xác thực hai chiều mTLS bằng CA nội bộ (infra/mosquitto/init-certs.sh), không dùng setInsecure(); JWT HS256 xác minh đầy đủ các trường thông tin kết hợp Rotating Refresh Cookie có phát hiện tái sử dụng; kiểm tra chặt đầu vào bằng validator DTO.
+
+\textbf{Sẵn sàng (Availability):} Đóng hoàn toàn cổng 5432 và 1883 ra ngoài (chỉ bind nội bộ 127.0.0.1); áp dụng helmet() và Rate Limiting: 120 req/phút toàn cục, 5 req/phút cho đăng nhập/đổi mật khẩu, 20 req/phút cho gửi lệnh.
+
+
+
+\newpage
+
+
+
+\section{TRIỂN KHAI HỆ THỐNG}
+
+\subsection{Triển khai Firmware trên ESP32-DevKit}
+Firmware được phát triển bằng nền tảng PlatformIO/Arduino theo kiến trúc vòng lặp non-blocking nhằm tách biệt hoàn toàn nhiệm vụ an toàn cục bộ với quá trình kết nối mạng.
+
+Ngay khi cấp nguồn, các chân chấp hành (relay máy bơm, còi, LED) được kéo về mức tắt (OFF) và kích hoạt bộ giám sát phần cứng Hardware Watchdog 10 giây để tự khởi động lại về trạng thái an toàn nếu firmware gặp treo. Mỗi giây, thiết bị lấy trung bình 5 mẫu cho cảm biến lửa IR (đảo ngược giá trị active-low) và khí gas MQ-2 (bỏ qua ngưỡng gas trong 60 giây làm nóng ban đầu), đồng thời đọc DHT11 mỗi 2 giây để giám sát môi trường.
+	
+Lửa luôn được ưu tiên cao hơn khí gas; khi ở ALARM\_FIRE, bơm tự động kích hoạt kèm cơ chế giữ bơm dập tàn và ngắt bảo vệ mô-tơ sau thời gian tối đa; khi ở ALARM\_GAS, bơm bị khóa cứng để tránh phát sinh tia lửa điện gây hỏa hoạn. Hai nút nhấn vật lý trên mạch cho phép kích hoạt/dừng báo cháy khẩn cấp tại chỗ (GPIO14, giữ 5 giây) và mở cổng cấu hình Wi-Fi tạm thời (GPIO33, giữ 5 giây).
+	
+Firmware sử dụng WiFiManager không chặn để cấu hình mạng linh hoạt, đồng bộ thời gian NTP không chặn để kiểm tra hạn chứng thư, và kết nối Mosquitto qua WiFiClientSecure trên cổng 8883 với đầy đủ CA nội bộ, chứng thư và khóa riêng của thiết bị. Khi nhận bản tin cấu hình ngưỡng mới từ máy chủ, firmware kiểm tra biên an toàn, áp dụng tức thì và lưu bền vững vào bộ nhớ NVS (Preferences).
+
+Để người vận hành dễ dàng quan sát tình trạng an toàn và kết nối mạng trực tiếp trên thiết bị, firmware điều khiển không chặn hai đèn LED theo thứ tự ưu tiên từ trên xuống dưới như trình bày trong hai bảng dưới đây.
+
+\begin{tabularx}{\textwidth}{|p{1.2cm}|p{3.8cm}|p{3.0cm}|X|}
+	\hline
+	\textbf{Ưu tiên} & \textbf{Điều kiện / Trạng thái} & \textbf{Kiểu hiển thị} & \textbf{Ý nghĩa} \\
+	\hline
+	1 & Đang giữ nút báo cháy thủ công (GPIO14) & Nháy rất nhanh & Người dùng đang ấn giữ nút báo cháy hoặc dừng khẩn cấp. \\
+	\hline
+	2 & ALARM\_FIRE & Sáng liên tục & Báo động cháy đang kích hoạt (từ cảm biến hoặc nút cứng). \\
+	\hline
+	3 & ALARM\_GAS & Nháy nhanh & Báo động rò rỉ khí gas và khóa cứng máy bơm. \\
+	\hline
+	4 & WARNING & Nháy chậm & Cảnh báo sớm khí gas vượt ngưỡng 3 giây. \\
+	\hline
+	5 & NORMAL & Tắt hẳn & Trạng thái an toàn bình thường. \\
+	\hline
+	\caption{Bảng chỉ thị trạng thái đèn LED cảnh báo (GPIO25 - LED đỏ)}
+\end{tabularx}
+
+\begin{tabularx}{\textwidth}{|p{1.2cm}|p{3.8cm}|p{3.0cm}|X|}
+	\hline
+	\textbf{Ưu tiên} & \textbf{Điều kiện / Trạng thái} & \textbf{Kiểu hiển thị} & \textbf{Ý nghĩa} \\
+	\hline
+	1 & Đang mở cổng AP WiFiManager & Nháy hai nhịp cách nhau 1 khoảng thời gian & Thiết bị đang phát Wi-Fi FireDetector-Setup chờ cấu hình mạng. \\
+	\hline
+	2 & Đang làm nóng cảm biến gas (60s đầu) & Nháy đều chậm & Bỏ qua ngưỡng khí gas trong 60 giây đầu sau khởi động (cảm biến lửa vẫn hoạt động). \\
+	\hline
+	3 & Wi-Fi + NTP + MQTTS đã kết nối \& hết làm nóng & Sáng liên tục & Mức HIGH liên tục, thiết bị hoạt động ổn định và trực tuyến (ONLINE). \\
+	\hline
+	4 & Mất Wi-Fi, chưa đồng bộ NTP hoặc mất MQTTS & Chớp ngắn đơn & Thiết bị đang ngoại tuyến (OFFLINE) nhưng an toàn biên vẫn chạy bình thường. \\
+	\hline
+	\caption{Bảng chỉ thị trạng thái đèn LED hệ thống và mạng (GPIO2 - LED xanh tích hợp)}
+\end{tabularx}
+
+
+\subsection{Triển khai Mosquitto Broker và Cơ sở dữ liệu PostgreSQL}
+Mosquitto MQTT Broker được tách biệt rõ hai cổng lắng nghe. Cổng 1883 không mã hóa chỉ mở nội bộ cho Backend kết nối bằng tài khoản riêng trong password\_file; cổng 8883 mở trong mạng LAN cho các bo mạch ESP32 với TLS 1.2 và xác thực hai chiều mTLS (bắt buộc thiết bị xuất trình chứng thư do CA nội bộ ký). Tên định danh trong chứng thư (CN) được ánh xạ trực tiếp làm username để áp dụng danh sách kiểm soát truy cập (ACL), cô lập mỗi thiết bị chỉ được gửi và nhận trên đúng nhánh topic của chính nó. Chứng thư máy chủ được sinh tự động bằng kịch bản OpenSSL với cả hai định danh DNS và IP của địa chỉ mạng LAN để tương thích chuẩn xác với thư viện mbedTLS trên ESP32.
+
+Cơ sở dữ liệu PostgreSQL 17 được thiết kế chỉ lắng nghe trên giao diện nội bộ (127.0.0.1:5432), lưu trữ bền vững qua Docker volume. Cơ sở dữ liệu được kết nối và quản lý ở phía Backend bằng TypeORM. Các index, ràng buộc được cấu hình giúp đảm bảo tính toàn vẹn dữ liệu sự cố và lệnh điều khiển.
+
+\subsection{Triển khai Backend (NestJS)}
+Backend được tổ chức theo cấu trúc module hướng tính năng trên nền tảng NestJS, đóng vai trò điều phối nghiệp vụ, bảo mật và kết nối giữa mạng cục bộ với người dùng từ xa. 
+
+Backend duy trì kết nối thường trực với Mosquitto, luôn trích xuất mã thiết bị từ đường dẫn topic (không tin cậy dữ liệu tự khai báo trong payload), lưu telemetry vào PostgreSQL bằng dấu thời gian máy chủ, tự động mở, nâng cấp hoặc đóng bản ghi sự cố theo chuyển trạng thái và gửi thông báo đẩy trực tiếp qua FCM chỉ tại các mốc thay đổi quan trọng nhằm chống gửi lặp. Bản tin trạng thái có cờ retain khi khởi động lại máy chủ được lọc bỏ để không làm sai lệch mốc hoạt động cuối của thiết bị.
+
+Toàn bộ lệnh bơm và tắt còi được theo dõi theo vòng đời PENDING, EXECUTED, REJECTED hoặc TIMEOUT mà không tự cập nhật trạng thái thiết bị trước khi có xác nhận phần cứng. Các tác vụ định kỳ chạy nhẹ trong tiến trình thực hiện quét lệnh quá hạn sau 10 giây, đánh dấu thiết bị mất kết nối sau 90 giây im lặng (kèm cảnh báo cho quản trị viên) và tự động dọn dữ liệu đo cũ hơn 30 ngày vào 3 giờ sáng hằng ngày.
+
+Để đảm bảo bảo mật cho API, hệ thống áp dụng cơ chế JWT Access Token ngắn hạn (15 phút) kết hợp xoay vòng Refresh Token lưu ở Cookie (HttpOnly, hạn 7 ngày) có phát hiện tái sử dụng token; phân quyền toàn cục theo hai vai trò ADMIN và OPERATOR; kiểm tra đầu vào bằng DTO validation; bật các tiêu đề bảo mật HTTP (Helmet) và giới hạn tần suất gọi API (Rate Limiting) chống tấn công dò mật khẩu hoặc gửi lệnh liên tục.
+
+Nhóm sử dụng Cloudflare Tunnel (cloudflared) tạo đường hầm mã hóa đi ra từ máy chủ cục bộ tới mạng biên của Cloudflare để cấp tên miền HTTPS công khai cho Backend mà không cần mở cổng (port forwarding) trên router mạng LAN, hay triển khai trên các nền tảng Cloud. Cấu hình CORS và cờ bảo mật cookie (COOKIE\_SECURE) trên Backend được thiết lập khớp với tên miền HTTPS này để bảo vệ toàn bộ lưu lượng API và phiên đăng nhập.
+
+
+\subsection{Triển khai giao diện người dùng React PWA}
+Ứng dụng web phía người dùng được xây dựng bằng React 19, TypeScript, Vite và Tailwind CSS theo chuẩn Progressive Web App (PWA).
+
+Giao diện người dùng tự động cập nhật trạng thái hệ thống liên tục qua REST API, hiển thị trực quan các chỉ số lửa, khí gas, nhiệt độ, độ ẩm, biểu đồ lịch sử, danh sách sự cố, nhật ký lệnh và màn hình quản trị thiết bị, cấu hình ngưỡng, người dùng (chỉ hiển thị cho ADMIN). Trạng thái máy bơm phần cứng chỉ thay đổi khi nhận telemetry thực tế từ ESP32, tách biệt hoàn toàn với trạng thái xử lý lệnh.
+
+Để đảm bảo tính bảo mật, Access Token chỉ được lưu tạm trong bộ nhớ RAM (không lưu vào localStorage để giảm rủi ro đánh cắp qua XSS) và tự động làm mới ngầm thông qua Refresh Cookie khi hết hạn; khi đăng xuất, ứng dụng chủ động hủy kích hoạt FCM token trước khi kết thúc phiên.
+
+Do FCM chỉ hoạt động khi có giao thức HTTPS (ngoại trừ môi trường localhost), nhóm quyết định triển khai Frontend lên nền tảng Cloudflare Pages miễn phí, và kết nối với backend qua tunnel đã cấu hình ở trên. Người dùng có thể cài đặt ứng dụng trực tiếp lên màn hình chính điện thoại/máy tính như ứng dụng gốc và cấp quyền cho Service Worker (firebase-messaging-sw.js) nhận thông báo đẩy FCM Web Push ngay cả khi đóng trình duyệt, đồng thời chạm vào thông báo để mở thẳng trang chi tiết sự cố.
+
+\newpage 
+
+\section{KẾT QUẢ VÀ KIỂM THỬ}
+\subsection{Kết quả giao diện người dùng}
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/ui1}
+	\caption{Giao diện Dashboard người dùng}
+	\label{fig:ui1}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/ui2}
+	\caption{Giao diện Biểu đồ}
+	\label{fig:ui2}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/ui3}
+	\includegraphics[width=1\linewidth]{images/ui4}
+	\caption{Giao diện lịch sử cháy và lệnh đã gửi}
+	\label{fig:ui4}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/ui5}
+	\includegraphics[width=1\linewidth]{images/ui6}
+	\caption{Giao diện quản lý cấu hình thiết bị và người dùng phía ADMIN}
+	\label{fig:ui5}
+\end{figure}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=0.8\linewidth]{images/ui7}
+	\caption{Giao diện PWA trên thiết bị di động}
+	\label{fig:ui7}
+\end{figure}
+
+\subsection{Chiến lược kiểm thử}
+Hệ thống được kiểm thử ở cả 3 mức độ:
+\begin{enumerate}
+	\item \textbf{Kiểm thử Unit Test:} 40 unit test tự động trên Backend kiểm thử Auth/Refresh Reuse Detection, MQTT Ingest, Commands, Devices, Users, Sensor Readings Retention, Health và chương trình mô phỏng C++ cho Firmware. Tất cả đều Pass 100\%.
+	\item \textbf{Kiểm thử API (Postman):} 22 endpoint API kèm script test kiểm chứng toàn bộ luồng CRUD, xác thực (401), phân quyền RBAC (403) và kiểm tra biên cấu hình (400).
+	\item \textbf{Kiểm thử tích hợp, bảo mật và 2 kịch bản điều kiện bất lợi:} Thực hiện trực tiếp trên phần cứng ESP32-DevKit và cụm Docker Compose.
+\end{enumerate}
+
+\subsection{Kịch bản kiểm thử chức năng, bảo mật và điều kiện bất lợi}
+\begin{tabularx}{\textwidth}{|p{1.6cm}|p{4.3cm}|X|p{1.9cm}|}
+	\hline
+	\textbf{Mã} & \textbf{Kịch bản kiểm thử} & \textbf{Kết quả kỳ vọng} & \textbf{Kết quả} \\
+	\hline
+	
+	TC-01 & Đốt lửa đủ 5s khi ngắt Wi-Fi & Chuyển sang ALARM\_FIRE: còi, LED và bơm nước tự bật. & \textit{Đạt} \\
+	\hline
+	
+	TC-02 & Quẹt lửa thoáng qua 1--2s & Bộ đếm về 0, giữ NORMAL, không báo động giả. & \textit{Đạt}  \\
+	\hline
+	
+	TC-03 & Tắt nguồn lửa khi đang cháy & Hồi phục 5s + giữ bơm 5s rồi tự tắt bơm/còi về NORMAL. & \textit{Đạt}  \\
+	\hline
+	
+	TC-04 & Xì gas (bật lửa) vào MQ-2 đủ 5s & Chuyển sang ALARM\_GAS: bật còi/LED, khóa cứng máy bơm OFF. & \textit{Đạt} \\
+	\hline
+	
+	TC-05 & Lửa kéo dài > 60s / nhấn nút & Tự ngắt bơm (pump\_limit=true); reset khởi động ở OFF. & \textit{Đạt} \\
+	\hline
+	
+	TC-06 & Cháy khi có mạng + đăng xuất & Tạo sự cố, nhận đúng 1 FCM Push tới /incidents/\{id\}; logout ngừng nhận push. & \textit{Đạt}  \\
+	\hline
+	
+	TC-07 & Bật bơm 15s từ PWA ở NORMAL & Hiện PENDING $\to$ EXECUTED $\to$ bơm ON theo telemetry $\to$ tự tắt sau 15s. & \textit{Đạt}  \\
+	\hline
+	
+	TC-08 & Bật bơm khi ALARM\_GAS / rút điện & Trả REJECTED (GAS\_HAZARD) hoặc TIMEOUT; UI không báo sai ON. & \textit{Đạt}   \\
+	\hline
+
+	SEC-01 & mosquitto\_pub cổng 8883 có/thiếu cert & Có đủ CA + client cert: thành công; thiếu cert: bị từ chối TLS. & \textit{Đạt}   \\
+	\hline
+	
+	SEC-02 & Bắt gói Wireshark cổng 8883 & Toàn bộ payload và topic được mã hóa TLS 1.2. & \textit{Đạt}, kết quả ở hình~\ref{fig:wireshark1}  \\
+	\hline
+	
+	SEC-03 & Login sai > 5 lần; OPERATOR gọi /api/users & Lần 6 trả 429 TOO\_MANY\_REQUESTS; OPERATOR nhận 403 FORBIDDEN. & \textit{Đạt}  \\
+	\hline
+	
+	ADV-01 & \textbf{Bất lợi 1:} Mất Wi-Fi 5 phút rồi có lại & Cục bộ vẫn an toàn; có mạng lại tự kết nối MQTTS không cần reset. & \textit{Đạt}  \\
+	\hline
+	
+	ADV-02 & \textbf{Bất lợi 2:} Restart backend \& mosquitto & Hệ thống tự phục hồi, không sai last\_seen\_at do retain, giữ nguyên DB. & \textit{Đạt}  \\
+	\hline
+	
+	\caption{Bảng tổng hợp ca kiểm thử chức năng, bảo mật và các kịch bản bất lợi}
+\end{tabularx}
+
+\begin{figure}[H]
+	\centering
+	\includegraphics[width=1\linewidth]{images/wireshark1}
+	\caption{Kết quả bắt gói tin Wireshark, chứng minh giao thức MQTTS đã hoạt động, toàn bộ gói tin được mã hóa nội dung}
+	\label{fig:wireshark1}
+\end{figure}
+
+\newpage
+\subsection{Nhật ký lỗi và Bài học kinh nghiệm}
+\subsubsection{Nhật ký lỗi}
+\begin{tabularx}{\textwidth}{|p{0.8cm}|p{4cm}|p{4.2cm}|X|}
+	\hline
+	\textbf{STT} & \textbf{Lỗi đã gặp} & \textbf{Nguyên nhân gốc} & \textbf{Cách khắc phục} \\
+	\hline
+	
+	1 & Khi relay kích hoạt, toàn bộ hệ thống bị sập và khởi động lại & Sử dụng nguồn trực tiếp từ board mở rộng, có công suất kém & Sử dụng module hạ áp LM2596 có dòng tối đa 3A cấp điện cho ESP32 \& các cảm biến, relay,... \\
+	\hline
+	
+	2 & Backend hiển thị sai last\_seen\_at sau khi restart & Mosquitto phát lại bản tin status có cờ retain=true & Bỏ qua cập nhật last\_seen\_at khi retain == true \&\& online == true \\                                       
+	\hline
+	
+	3 & Cảm biến lửa IR báo giá trị ngược với MQ-2 & Module lửa IR kéo áp xuống thấp (active-low) khi có lửa & Chuẩn hóa (4095 - raw) ngay tại firmware ESP32 \\
+	\hline
+	
+	4 & Cảnh báo cháy giả khi ngọn lửa chỉ kéo dài 1-2 giây & Chỉ đọc 1 lần duy nhất từ cảm biến & Lấy trung bình 5 mẫu ADC mỗi giây để lọc nhiễu, kết hợp yêu cầu vượt ngưỡng liên tục mới xác nhận báo cháy. \\
+	\hline
+	
+	5 & Cảnh báo đẩy FCM không hoạt động trên thiết bị di động khi expose bằng \texttt{npm run dev --host} & FCM chỉ hoạt động trên trang https (ngoại trừ localhost) & Sử dụng tunnel để expose backend ra internet, sau đó deploy frontend lên cloud (Cloudflare Pages). \\
+	\hline
+	
+	\caption{Nhật ký lỗi trong quá trình phát triển}
+\end{tabularx}
+
+\subsubsection{Bài học kinh nghiệm rút ra}
+Từ các lỗi và vấn đề gặp phải trong quá trình xây dựng và tích hợp hệ thống, nhóm rút ra một số bài học kỹ thuật quan trọng.
+
+Đầu tiên là về thiết kế nguồn điện. Khi điều khiển cơ cấu chấp hành tiêu thụ dòng lớn như relay và máy bơm, không nên tận dụng nguồn công suất yếu trên board mở rộng. Việc cấp nguồn qua mạch hạ áp ổn định có dòng đủ lớn (như LM2596 3A) và tách biệt nhánh tải giúp loại bỏ hoàn toàn hiện tượng sụt áp gây khởi động lại vi điều khiển.
+	
+Thứ hai, các cơ chế mặc định như bản tin retained của MQTT rất hữu ích để đồng bộ cấu hình, nhưng có thể gây sai lệch trạng thái hoạt động nếu Backend không phân biệt giữa gói tin trực tiếp và gói tin phát lại khi khởi động lại máy chủ.
+	
+Thứ ba là chuẩn hóa tín hiệu và lọc nhiễu ngay tại lớp biên. Các cảm biến giá rẻ có đặc tính đầu ra khác nhau và dễ phát sinh nhiễu thoáng qua. Việc chuẩn hóa chiều dữ liệu, kết hợp lấy trung bình nhiều mẫu và xác nhận vượt ngưỡng liên tục ngay trên ESP32 giúp toàn bộ hệ thống phía sau đồng nhất và hạn chế tối đa báo động giả.
+	
+Cuói cùng là chủ động quản trị phạm vi theo tiến độ. Khi phát sinh rủi ro về chi phí hoặc thời gian (như hạng mục ESP32-CAM), việc chủ động thu hẹp tính năng phụ để ưu tiên độ ổn định, an toàn biên và bảo mật cho hệ thống lõi là quyết định cần thiết giúp đồ án hoàn thiện và đảm bảo tiến độ.
+
+
+
+\section{ĐÁNH GIÁ HỆ THỐNG}
+Hệ thống sau khi xây dựng đã đạt được nhiều ưu điểm lớn, đồng thời vẫn có một số hạn chế còn tồn tại. 
+
+\subsection{Ưu điểm đạt được}
+Thứ nhất, đó là độ an toàn cao, có khả năng vận hành độc lập. Phản xạ báo động và dập cháy vận hành hoàn toàn tự trị trên ESP32-DevKit, chống báo giả bằng xác nhận đa chu kỳ, chống nổ khi rò rỉ gas và bảo vệ chống cháy khô máy bơm. Tất cả vận hành trực tiếp tại thiết bị biên, không phụ thuộc phía server. Do đó, ngay cả khi mất kết nối mạng hoặc server bị lỗi, hệ thống vẫn có thể phát hiện và xử lý đám cháy tại chỗ. Điều này là hoàn toàn hợp lý khi môi trường hoạt động tiềm ẩn nhiều rủi ro về kết nối mạng.
+	
+Thứ hai, đó là hệ thống bảo mật hoàn chỉnh. Hệ thống sử dụng giao thức đã được mã hóa MQTTS TLS 1.2 kết hợp xác thực 2 chiều mTLS từng thiết bị, JWT được lưu trong RAM kết hợp Refresh Token lưu trong Cookie có phát hiện tái sử dụng, phân quyền RBAC và Rate Limiting chống tấn công DDoS và brute-force.
+	
+Thứ ba, đó là cung cấp trải nghiệm người dùng trung thực. Giao diện PWA phản ánh đúng trạng thái phần cứng thực tế từ thiết bị, có xác nhận hai chiều giữa người dùng và máy chủ, tích hợp thông báo đẩy Web Push điều hướng sâu tới chi tiết sự cố.
+	
+Cuối cùng là về khả năng triển khai. Toàn bộ các thành phần phần mềm được đóng gói bằng Docker Compose với 4 container, cấu hình tập trung qua file .env, kèm 40 unit tests, bộ kiểm thử Postman 22 API.
+
+\subsection{Hạn chế và rủi ro còn lại}
+Thứ nhất là nguy cơ cảnh báo giả/không phát hiện cháy còn cao. Hệ thống phụ thuộc hoàn toàn vào 2 cảm biến duy nhất, phạm vi hoạt động và độ tin cậy không cao, nên vẫn chưa thể đảm bảo độ chính xác cao.
+	
+Thứ hai, cấu hình thiết bị vẫn còn thủ công. Mỗi khi thêm hoặc thay đổi thiết bị, người dùng cần phải cấu hình lại các thông tin bảo mật lưu trong secrets.h và phải nạp lại firmware thủ công qua cổng USB bằng PlatformIO.
+	
+Thứ ba, cơ chế chấp hành còn đơn giản, chưa phù hợp thực tế. Hệ thống hiện đang mô phỏng bằng máy bơm nước 12V công suất nhỏ sử dụng nguồn nước máy thông thường, chỉ phù hợp cho mục đích thí nghiệm. Trong thực tế, các hệ thống chữa cháy cần dùng các bơm cao áp công suất lớn, kết hợp với bọt chữa cháy hoặc khí CO$_2$ để dập tắt đám cháy trong thời gian ngắn.
+
+\section{KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN}
+
+\subsection{Kết luận}
+Đồ án đã thiết kế, xây dựng và tích hợp thành công hệ thống Giám sát và Chữa cháy Thông minh xuyên suốt cả 4 lớp kiến trúc IoT. Hệ thống chứng minh rõ giá trị của tư duy thiết kế Edge-first đối với các bài toán an toàn: tách biệt đường dẫn an toàn thời gian thực tại biên khỏi các dịch vụ giám sát, lưu trữ và thông báo từ xa trên máy chủ, đồng thời đảm bảo an toàn thông tin đa tầng từ cảm biến tới ứng dụng người dùng.
+
+\subsection{Hướng phát triển}
+Trong các phiên bản tiếp theo hướng tới triển khai thực tế, hệ thống có thể mở rộng theo nhiều hướng khác nhau. 
+
+Đối với phần cứng, có thể bổ sung van điện từ khóa nguồn gas tự động khi phát hiện rò gas hoặc đồng thời có cháy và gas giúp giải quyết triệt để tình huống cháy khí gas áp suất cao thay vì chỉ phun nước làm mát; thay cảm biến phổ thông và hệ thống bơm hiện tại bằng đầu báo khói quang/nhiệt, cũng như cơ cấu dập lửa theo tiêu chuẩn PCCC; bổ sung nguồn điện dự phòng (Ắc quy, pin sạc lithium...) để đảm bảo hệ thống vẫn hoạt động khi mất điện lưới.
+
+Về bảo mật, chuyển chứng thư và khóa riêng DEVICE\_KEY từ mã nguồn sang phân vùng mã hóa (Flash Encryption + Secure Boot v2) hoặc chip phần tử bảo mật rời; bổ sung cập nhật firmware từ xa (OTA) có ký số \& cơ chế chống hạ cấp.
+
+Cuối cùng, về mở rộng khả năng giám sát thông minh, có thể bổ sung camera giám sát và nâng cấp vi điều khiển (ví dụ như Raspberry Pi) để tích hợp mô hình trí tuệ nhân tạo phục vụ nhận diện đám cháy thông qua hình ảnh, giúp cải thiện độ chính xác; bổ sung thêm các kênh thông báo như Telegram, Zalo, hay tin nhắn SMS,... Đồng thời, bổ sung tính năng hiển thị vị trí các cảm biến, thiết bị trên sơ đồ mô phỏng mặt bằng phòng, căn hộ,... giúp tăng tính trực quan cho người dùng.
+
+\newpage
+
+\section*{TÀI LIỆU THAM KHẢO}
+\begin{enumerate}[label={[\arabic*]}, leftmargin=2.2em]
+	\item Phạm Ngọc Hưng, Nguyễn Đình Thuận, Đặng Tuấn Linh, Lê Bá Vui, \textit{Bài giảng học phần IT4735 - IoT và Ứng dụng (Chương 1--5)}, Trường Công nghệ Thông tin và Truyền thông (SoICT), Đại học Bách khoa Hà Nội, 2026.
+	\item OASIS Standard, \textit{MQTT Version 3.1.1 Specification}, \url{https://docs.oasis-open.org/mqtt/mqtt/v3.1.1/mqtt-v3.1.1.html}.
+	\item Espressif Systems, \textit{ESP32 Technical Reference Manual \& Arduino-ESP32 Documentation}, \url{https://docs.espressif.com/}.
+	\item OWASP Foundation, \textit{OWASP Internet of Things Top 10 (2018)}, \url{https://owasp.org/www-project-internet-of-things/}.
+	\item Eclipse Foundation, \textit{Eclipse Mosquitto - An Open Source MQTT Broker Documentation (TLS/mTLS \& ACL)}, \url{https://mosquitto.org/documentation/}.
+	\item NestJS \& PostgreSQL Global Development Group, \textit{NestJS Documentation} (\url{https://docs.nestjs.com/}) và \textit{PostgreSQL 17 Documentation} (\url{https://www.postgresql.org/docs/17/}).
+	\item Google Firebase, \textit{Firebase Cloud Messaging HTTP v1 API \& Web Push Documentation}, \url{https://firebase.google.com/docs/cloud-messaging}.
+\end{enumerate}
+
+\end{document}

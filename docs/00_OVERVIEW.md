@@ -14,7 +14,7 @@ Bộ hồ sơ thiết kế hệ thống được tổ chức thành **10 tệp t
 | **`docs/04_DATABASE_SCHEMA.md`**             | Sơ đồ ER và lược đồ 8 bảng PostgreSQL (`users`, `fcm_tokens`, `refresh_tokens`, `devices`, `device_configs`, `sensor_readings`, `incidents`, `device_commands`)                                                                      | Viết SQL migration, định nghĩa Entity/Query trên Backend                                   |
 | **`docs/05_BACKEND_API_AND_JOBS.md`**        | Vòng đời lệnh điều khiển từ xa (`PENDING`/`EXECUTED`/`REJECTED`/`TIMEOUT`), danh sách REST API (`/api/*`) và các tác vụ định kỳ trong tiến trình                                                                                     | Triển khai REST API, MQTT handler, phân quyền RBAC và timer trên Backend                   |
 | **`docs/06_FRONTEND_REACT_PWA.md`**          | Các màn hình React PWA, ma trận đồng bộ trạng thái bơm (No-Optimistic-UI), `firebase-messaging-sw.js` điều hướng sâu tới `/incidents/{id}` và vòng đời `fcm_tokens`                                                                  | Xây dựng giao diện Dashboard, biểu đồ, lịch sử sự cố, điều khiển bơm/tắt còi và Web Push   |
-| **`docs/07_OPS_SECURITY_AND_QA.md`**         | Xử lý sự cố, kiến trúc bảo mật (mTLS, JWT, OWASP IoT Top 10, danh mục 12 mục), triển khai Docker/Mosquitto, 8 ca kiểm thử nghiệm thu (`TC-01`..`TC-08`), 3 ca bảo mật (`SEC-01`..`SEC-03`) & 4 kịch bản bất lợi (`ADV-01`..`ADV-04`) | Triển khai Mosquitto/Docker, HTTPS Tunnel, kiểm tra bảo mật và chạy kiểm thử nghiệm thu    |
+| **`docs/07_OPS_SECURITY_AND_QA.md`**         | Xử lý sự cố, kiến trúc bảo mật (mTLS, JWT, OWASP IoT Top 10, danh mục 12 mục), triển khai Docker/Mosquitto, 8 ca kiểm thử nghiệm thu (`TC-01`..`TC-08`), 3 ca bảo mật (`SEC-01`..`SEC-03`) & 2 kịch bản bất lợi (`ADV-01`..`ADV-02`) | Triển khai Mosquitto/Docker, HTTPS Tunnel, kiểm tra bảo mật và chạy kiểm thử nghiệm thu    |
 | **`docs/08_BOM_WIRING_AND_HANDOVER.md`**     | Danh mục vật tư (BOM) kèm giá khảo sát, sơ đồ đấu nối mạch điện, và **Hồ sơ bàn giao 6 phần** (danh sách tài sản, hướng dẫn người vận hành, bảng xử lý sự cố)                                                                        | Mua sắm/lắp ráp phần cứng, bàn giao hệ thống                                               |
 | **`docs/09_PROJECT_MANAGEMENT_AND_LOGS.md`** | Nhật ký lỗi & bài học thực tế Rubric                                                                                                                                                                                                 | Theo dõi rủi ro, ghi nhật ký lỗi/vận hành thử                                              |
 | **`docs/PROGRESS.md`**                       | Danh mục kiểm tra tiến độ triển khai qua 4 Giai đoạn cốt lõi (`Phase 1` → `Phase 4`) và các mốc hoàn thiện bàn giao                                                                                                                  |
@@ -51,6 +51,65 @@ Xây dựng nguyên mẫu hệ thống IoT cảnh báo cháy và rò rỉ khí g
 | **Quản trị viên (`ADMIN`)**     | Toàn bộ quyền của `OPERATOR` + cấu hình ngưỡng cảm biến/thời gian bơm và quản lý danh sách thiết bị IoT, tài khoản người dùng                           |
 | **ESP32-DevKit (`CONTROLLER`)** | Đọc cảm biến (chu kỳ 1s), chạy FSM phát hiện cháy 4 trạng thái & điều khiển bơm 3 chế độ tại chỗ, gửi MQTT telemetry/event, kiểm tra an toàn lệnh từ xa |
 | **FCM (`FCM HTTP v1`)**         | Chuyển phát thông báo đẩy Web Push một chiều từ Backend tới Service Worker của React PWA                                                                |
+
+#### Sơ đồ Use Case tổng thể hệ thống
+
+```mermaid
+flowchart LR
+    OP(["Người vận hành (OPERATOR)"])
+    AD(["Quản trị viên (ADMIN)"])
+    ESP(["ESP32-DevKit (CONTROLLER)"])
+    FCM(["FCM HTTP v1"])
+
+    AD -.->|"Kế thừa toàn bộ quyền"| OP
+
+    subgraph SYS ["Hệ thống Cảnh báo & Chữa cháy Thông minh (Fire Detector v2)"]
+        subgraph UC_AUTH ["Xác thực & Hồ sơ"]
+            UC1("Đăng nhập / Đăng xuất / Đổi mật khẩu")
+            UC2("Đăng ký nhận thông báo Web Push")
+        end
+        subgraph UC_MON ["Giám sát & Sự cố"]
+            UC3("Xem Dashboard trực tiếp (poll 3s)")
+            UC4("Xem biểu đồ lịch sử cảm biến")
+            UC5("Xem danh sách & chi tiết sự cố")
+            UC6("Nhận cảnh báo đẩy & mở thẳng sự cố")
+        end
+        subgraph UC_CTRL ["Điều khiển từ xa"]
+            UC7("Bật / Tắt máy bơm thủ công (1-60s)")
+            UC8("Tắt còi báo động từ xa")
+            UC9("Xem nhật ký lệnh điều khiển")
+        end
+        subgraph UC_ADM ["Quản trị hệ thống"]
+            UC10("Cấu hình ngưỡng cảm biến & thời gian bơm")
+            UC11("Quản lý thiết bị IoT (Thêm/Sửa/Xóa)")
+            UC12("Quản lý tài khoản & phân quyền người dùng")
+        end
+        subgraph UC_EDGE ["An toàn biên tự trị"]
+            UC13("Đọc cảm biến & xác nhận cháy/gas cục bộ")
+            UC14("Tự động bật bơm khi cháy / khóa bơm khi rò gas")
+            UC15("Báo cháy hoặc dừng khẩn cấp bằng nút cứng GPIO14")
+        end
+    end
+
+    OP --> UC1
+    OP --> UC2
+    OP --> UC3
+    OP --> UC4
+    OP --> UC5
+    OP --> UC6
+    OP --> UC7
+    OP --> UC8
+    OP --> UC9
+
+    AD --> UC10
+    AD --> UC11
+    AD --> UC12
+
+    ESP --> UC13
+    ESP --> UC14
+    ESP --> UC15
+    UC6 -.->|"Chuyển phát Push"| FCM
+```
 
 ### 2.2. Yêu cầu chức năng (Functional Requirements)
 

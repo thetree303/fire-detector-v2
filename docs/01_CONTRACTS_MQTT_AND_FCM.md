@@ -169,3 +169,39 @@ Thay vì xây dựng hàng đợi outbox phức tạp trong CSDL, Backend gửi 
 
 - **Chống gửi lặp (No-Spam):** Thông báo đẩy **chỉ gửi khi chuyển trạng thái** (tuyệt đối không gửi theo chu kỳ `telemetry` 1s/5s), đảm bảo mỗi đợt cháy chỉ phát đúng **1 thông báo báo động**.
 - **Tự động dọn token chết:** Nếu FCM trả về lỗi `messaging/registration-token-not-registered` hoặc `messaging/invalid-argument`, Backend lập tức đặt `fcm_tokens.is_active = FALSE` cho token đó. Mọi lỗi mạng/FCM đều được bắt và ghi log mà không làm gián đoạn luồng tiếp nhận MQTT.
+
+### 4.1. Sơ đồ tuần tự: Luồng phát hiện cháy/gas, dập lửa cục bộ & Cảnh báo FCM (End-to-End)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant ESP as ESP32-DevKit (Edge)
+    participant MQ as Mosquitto (MQTTS :8883)
+    participant BE as NestJS Backend
+    participant DB as PostgreSQL
+    participant FCM as FCM HTTP v1
+    participant PWA as React PWA (User)
+
+    Note over ESP: Cảm biến lửa >= ngưỡng đủ 5s liên tiếp
+    ESP->>ESP: Chuyển ALARM_FIRE, bật Còi + LED + PUMP_AUTO (cục bộ)
+
+    ESP->>MQ: PUBLISH fire/dk-01/event (QoS 1, ALARM_FIRE)
+    ESP->>MQ: PUBLISH fire/dk-01/telemetry (QoS 0, pump_on: true)
+    MQ->>BE: Chuyển tiếp event & telemetry
+
+    BE->>DB: INSERT incidents (OPEN, FIRE, ALARM) / UPDATE peak
+    BE->>DB: INSERT sensor_readings (recorded_at = NOW())
+    BE->>DB: SELECT fcm_tokens WHERE is_active = TRUE
+    BE->>FCM: sendEachForMulticast (data.url = /incidents/{id})
+    FCM-->>PWA: Web Push Notification (Background / Foreground)
+
+    PWA->>BE: GET /api/status (poll 3s) hoặc mở /incidents/{id}
+    BE-->>PWA: Trả open_incidents + latest_reading (pump_on: true)
+
+    Note over ESP: Lửa tắt < 0.9x ngưỡng (5s) + hết pump_hold_sec (5s)
+    ESP->>ESP: Tắt bơm/còi/LED, chuyển về NORMAL
+    ESP->>MQ: PUBLISH fire/dk-01/event (QoS 1, NORMAL)
+    MQ->>BE: Chuyển tiếp event NORMAL
+    BE->>DB: UPDATE incidents SET status = CLOSED, closed_at = NOW()
+    BE->>FCM: Gửi thông báo INCIDENT_CLOSED
+```

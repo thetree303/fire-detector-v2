@@ -4,15 +4,15 @@
 
 ## 1. Các cơ chế bảo vệ an toàn & Xử lý lỗi cốt lõi
 
-| Tình huống sự cố | Cơ chế bảo vệ của hệ thống |
-| :--- | :--- |
-| **Mất Wi-Fi / MQTT / Backend khi đang cháy** | `ESP32-DevKit` thử kết nối lại không chặn mỗi 5s; vòng đọc cảm biến 1 giây, còi, LED và bơm nước tự động vẫn hoạt động bình thường |
+| Tình huống sự cố                                 | Cơ chế bảo vệ của hệ thống                                                                                                                                                                   |
+| :----------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Mất Wi-Fi / MQTT / Backend khi đang cháy**     | `ESP32-DevKit` thử kết nối lại không chặn mỗi 5s; vòng đọc cảm biến 1 giây, còi, LED và bơm nước tự động vẫn hoạt động bình thường                                                           |
 | **ESP32 bị reset đột ngột / sụt áp (brown-out)** | Các dòng đầu tiên của `setup()` cưỡng bức Bơm, Còi, LED trạng thái (`GPIO25`) và LED hệ thống (`GPIO2`) về `OFF`, vào `NORMAL` và áp dụng `mq_warmup` 60s (cảm biến lửa vẫn hoạt động từ 0s) |
-| **Firmware bị treo vòng lặp** | Hardware Task Watchdog **10 giây** trên ESP32 tự reset vi điều khiển về trạng thái `OFF` an toàn |
-| **Hết nước / đám cháy kéo dài > 60s** | Bơm tự động ngắt ở `max_pump_duration_sec` (`pump_limit = true`) để bảo vệ mô-tơ khỏi cháy khô; còi báo động vẫn kêu |
-| **Rò rỉ khí gas (`ALARM_GAS`)** | Firmware khóa cứng cả bơm tự động lẫn lệnh `PUMP_ON` từ xa (`REJECTED: GAS_HAZARD`) để tránh tia lửa điện kích nổ |
-| **Lệnh từ xa không nhận phản hồi > 10s** | Backend đánh dấu lệnh `TIMEOUT` và không tự gửi lại; React PWA không bao giờ hiển thị sai `PUMP ON` |
-| **Mất Internet / lỗi FCM khi LAN vẫn thông** | Sự cố đã được lưu chắc chắn vào PostgreSQL; React PWA trong LAN hiển thị cảnh báo trực tiếp bình thường, lỗi FCM được ghi log an toàn |
+| **Firmware bị treo vòng lặp**                    | Hardware Task Watchdog **10 giây** trên ESP32 tự reset vi điều khiển về trạng thái `OFF` an toàn                                                                                             |
+| **Hết nước / đám cháy kéo dài > 60s**            | Bơm tự động ngắt ở `max_pump_duration_sec` (`pump_limit = true`) để bảo vệ mô-tơ khỏi cháy khô; còi báo động vẫn kêu                                                                         |
+| **Rò rỉ khí gas (`ALARM_GAS`)**                  | Firmware khóa cứng cả bơm tự động lẫn lệnh `PUMP_ON` từ xa (`REJECTED: GAS_HAZARD`) để tránh tia lửa điện kích nổ                                                                            |
+| **Lệnh từ xa không nhận phản hồi > 10s**         | Backend đánh dấu lệnh `TIMEOUT` và không tự gửi lại; React PWA không bao giờ hiển thị sai `PUMP ON`                                                                                          |
+| **Mất Internet / lỗi FCM khi LAN vẫn thông**     | Sự cố đã được lưu chắc chắn vào PostgreSQL; React PWA trong LAN hiển thị cảnh báo trực tiếp bình thường, lỗi FCM được ghi log an toàn                                                        |
 
 > **Lập luận thiết kế về đệm dữ liệu cục bộ (Offline Buffer):** Với đặc thù hệ thống cảnh báo cháy an toàn thời gian thực trên `ESP32-DevKit`, ưu tiên cao nhất khi mất mạng là giữ vòng lặp an toàn 1s tuyệt đối ổn định và cấp phát bộ nhớ tĩnh (tránh phân mảnh heap / tràn RAM). Dữ liệu telemetry hiện tại phản ánh trạng thái tức thời theo thời gian thực (`NOW()` trên server); khi có mạng lại, ESP32 lập tức đồng bộ trạng thái thực (`telemetry` + `status`), giúp Backend tự động mở/đóng `incidents` đồng bộ mà không cần lưu hàng nghìn bản ghi cũ. Nếu mở rộng sang kịch bản giám sát pháp lý dài ngày, có thể bổ sung ring buffer cho các bản tin `event` kèm dấu thời gian NTP đã có sẵn trong firmware.
 
@@ -160,30 +160,28 @@ acl_file /mosquitto/config/acl_file
 
 ### 3.1. Kiểm thử Chức năng & An toàn Biên (`TC-01`..`TC-08`)
 
-| Mã | Kịch bản kiểm thử | Kết quả kỳ vọng | Trạng thái |
-| :---: | :--- | :--- | :---: |
-| **TC-01** | Đưa nguồn lửa lại gần cảm biến đủ `5s` khi **đã ngắt Wi-Fi** | Vào `ALARM_FIRE`: Còi BẬT, LED sáng liên tục, Máy bơm nước tự động BẬT | `[ ]` |
-| **TC-02** | Quẹt bật lửa thoáng qua `1–2s` (`< confirm_cycles_n`) | Bộ đếm đặt lại về `0`; giữ nguyên `NORMAL`, không báo động giả | `[ ]` |
-| **TC-03** | Tắt nguồn lửa khi đang ở `ALARM_FIRE` | Sau `5s` hồi phục + `pump_hold_sec` (`5s`), bơm/còi/LED tự TẮT và về `NORMAL` | `[ ]` |
-| **TC-04** | Xì khí gas (không bật lửa) vào MQ-6 trong `5s` (sau 60s `mq_warmup`) | Vào `ALARM_GAS`: Còi & LED nháy nhanh BẬT, **Máy bơm nước khóa cứng TẮT** | `[ ]` |
-| **TC-05** | Duy trì lửa vượt `max_pump_duration_sec` (`60s`) hoặc bấm nút `RST` vật lý | Tại `60s`: bơm tự ngắt (`pump_limit = true`), còi vẫn kêu. Khi bấm `RST`: bơm & còi khởi động lại ở trạng thái `OFF` | `[ ]` |
-| **TC-06** | Tạo cháy khi có Wi-Fi & Internet; chạm thông báo Push trên điện thoại; sau đó đăng xuất | Tạo bản ghi `incidents`, nhận đúng **1 FCM push**, chạm mở thẳng `/incidents/{id}`; đăng xuất xong ngừng nhận push | `[ ]` |
-| **TC-07** | Bấm `"Bật bơm (15s)"` trên React PWA ở trạng thái `NORMAL` | Hiện `PENDING` → `EXECUTED` → nhãn phần cứng đổi `PUMP ON` theo telemetry → tự tắt sau `15s` trên ESP32 | `[ ]` |
-| **TC-08** | Bấm `"Bật bơm"` khi đang `ALARM_GAS` hoặc khi đã rút điện ESP32 | Trong `ALARM_GAS`: `REJECTED (GAS_HAZARD)`. Khi rút điện: `409` hoặc `TIMEOUT (10s)`; UI không bao giờ báo sai `PUMP ON` | `[ ]` |
+|    Mã     | Kịch bản kiểm thử                                                                       | Kết quả kỳ vọng                                                                                                          | Trạng thái |
+| :-------: | :-------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------- | :--------: |
+| **TC-01** | Đưa nguồn lửa lại gần cảm biến đủ `5s` khi **đã ngắt Wi-Fi**                            | Vào `ALARM_FIRE`: Còi BẬT, LED sáng liên tục, Máy bơm nước tự động BẬT                                                   |   `[ ]`    |
+| **TC-02** | Quẹt bật lửa thoáng qua `1–2s` (`< confirm_cycles_n`)                                   | Bộ đếm đặt lại về `0`; giữ nguyên `NORMAL`, không báo động giả                                                           |   `[ ]`    |
+| **TC-03** | Tắt nguồn lửa khi đang ở `ALARM_FIRE`                                                   | Sau `5s` hồi phục + `pump_hold_sec` (`5s`), bơm/còi/LED tự TẮT và về `NORMAL`                                            |   `[ ]`    |
+| **TC-04** | Xì khí gas (không bật lửa) vào MQ-6 trong `5s` (sau 60s `mq_warmup`)                    | Vào `ALARM_GAS`: Còi & LED nháy nhanh BẬT, **Máy bơm nước khóa cứng TẮT**                                                |   `[ ]`    |
+| **TC-05** | Duy trì lửa vượt `max_pump_duration_sec` (`60s`) hoặc bấm nút `RST` vật lý              | Tại `60s`: bơm tự ngắt (`pump_limit = true`), còi vẫn kêu. Khi bấm `RST`: bơm & còi khởi động lại ở trạng thái `OFF`     |   `[ ]`    |
+| **TC-06** | Tạo cháy khi có Wi-Fi & Internet; chạm thông báo Push trên điện thoại; sau đó đăng xuất | Tạo bản ghi `incidents`, nhận đúng **1 FCM push**, chạm mở thẳng `/incidents/{id}`; đăng xuất xong ngừng nhận push       |   `[ ]`    |
+| **TC-07** | Bấm `"Bật bơm (15s)"` trên React PWA ở trạng thái `NORMAL`                              | Hiện `PENDING` → `EXECUTED` → nhãn phần cứng đổi `PUMP ON` theo telemetry → tự tắt sau `15s` trên ESP32                  |   `[ ]`    |
+| **TC-08** | Bấm `"Bật bơm"` khi đang `ALARM_GAS` hoặc khi đã rút điện ESP32                         | Trong `ALARM_GAS`: `REJECTED (GAS_HAZARD)`. Khi rút điện: `409` hoặc `TIMEOUT (10s)`; UI không bao giờ báo sai `PUMP ON` |   `[ ]`    |
 
 ### 3.2. Kiểm thử Bảo mật (`SEC-01`..`SEC-03` — Bài tập `4.1` & `4.3`)
 
-| Mã | Kịch bản kiểm thử bảo mật | Kết quả kỳ vọng | Trạng thái |
-| :---: | :--- | :--- | :---: |
-| **SEC-01** | Kết nối `mosquitto_pub` cổng `8883`: (a) đủ `--cafile`, `--cert`, `--key`; (b) thiếu `--cert`/`--key` | (a) Gửi thành công và Backend nhận bản tin; (b) Broker từ chối bắt tay TLS (`certificate required`) | `[ ]` |
-| **SEC-02** | Bắt gói tin bằng **Wireshark** trên cổng `8883` khi ESP32 gửi `telemetry`/`cmd` | Chỉ thấy TLSv1.2 Handshake & `Application Data` đã mã hóa; không đọc được topic, payload JSON hay thông tin xác thực | `[ ]` |
-| **SEC-03** | Gọi sai `POST /api/auth/login` quá 5 lần/phút; gọi `POST /api/auth/change-password`; gọi `/api/users` bằng token `OPERATOR` | Lần thứ 6 trả `429 TOO_MANY_REQUESTS`; đổi mật khẩu thành công (mật khẩu cũ hết hiệu lực); `OPERATOR` bị chặn `403 FORBIDDEN` | `[ ]` |
+|     Mã     | Kịch bản kiểm thử bảo mật                                                                                                   | Kết quả kỳ vọng                                                                                                               | Trạng thái |
+| :--------: | :-------------------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------- | :--------: |
+| **SEC-01** | Kết nối `mosquitto_pub` cổng `8883`: (a) đủ `--cafile`, `--cert`, `--key`; (b) thiếu `--cert`/`--key`                       | (a) Gửi thành công và Backend nhận bản tin; (b) Broker từ chối bắt tay TLS (`certificate required`)                           |   `[ ]`    |
+| **SEC-02** | Bắt gói tin bằng **Wireshark** trên cổng `8883` khi ESP32 gửi `telemetry`/`cmd`                                             | Chỉ thấy TLSv1.2 Handshake & `Application Data` đã mã hóa; không đọc được topic, payload JSON hay thông tin xác thực          |   `[ ]`    |
+| **SEC-03** | Gọi sai `POST /api/auth/login` quá 5 lần/phút; gọi `POST /api/auth/change-password`; gọi `/api/users` bằng token `OPERATOR` | Lần thứ 6 trả `429 TOO_MANY_REQUESTS`; đổi mật khẩu thành công (mật khẩu cũ hết hiệu lực); `OPERATOR` bị chặn `403 FORBIDDEN` |   `[ ]`    |
 
-### 3.3. Kiểm thử 4 Kịch bản Điều kiện Bất lợi Bắt buộc (`ADV-01`..`ADV-04` — Chương 5 Mục 5.2.8)
+### 3.3. Kiểm thử 2 Kịch bản Điều kiện Bất lợi Bắt buộc (`ADV-01`..`ADV-02`)
 
-| Mã | Kịch bản bất lợi | Cách thực hiện | Kết quả kỳ vọng | Trạng thái |
-| :---: | :--- | :--- | :--- | :---: |
-| **ADV-01** | **Mất mạng giữa chừng & tự phục hồi** | Tắt bộ phát Wi-Fi 5 phút khi ESP32 đang chạy, kích hoạt lửa trong lúc mất mạng, sau đó bật lại Wi-Fi | Lúc mất mạng: ESP32 vẫn báo cháy + bật bơm cục bộ; Backend đánh dấu `OFFLINE` qua LWT/90s. Khi có mạng lại: ESP32 tự kết nối MQTTS không cần reset và đồng bộ trạng thái lên Dashboard | `[ ]` |
-| **ADV-02** | **Máy chủ dừng đột ngột rồi chạy lại** | Chạy `docker compose restart backend mosquitto` trong khi ESP32 vẫn hoạt động | ESP32 không bị treo, tự kết nối lại trong ≤ 10s; Backend khởi động lại không làm sai lệch `last_seen_at` nhờ bỏ qua bản tin `status` có `retain == true`; dữ liệu CSDL PostgreSQL được bảo toàn trong volume `pg_data` | `[ ]` |
-| **ADV-03** | **Dữ liệu sai định dạng gửi lên** | (a) Gửi JSON lỗi/thiếu trường/giá trị `flame: 99999` qua MQTT; (b) Gửi `flame_trigger_level: 100` qua `PUT /api/devices/dk-01/config` (Postman) | (a) Backend và ESP32 ghi log cảnh báo và bỏ qua gói tin sai, không crash dịch vụ; (b) REST API trả về `400 Bad Request` theo định dạng `{"error":{"code","message"}}` | `[ ]` |
-| **ADV-04** | **Tải đột biến nhiều thiết bị gửi đồng thời** | Dùng script `mosquitto_pub` giả lập 5 thiết bị gửi `telemetry` đồng thời mỗi 1s trong 2 phút kết hợp gọi `/api/status` | Backend tiếp nhận mượt không rơi gói, không deadlock CSDL (`uq_one_open_incident_per_device` hoạt động đúng), CPU/RAM container ổn định, độ trễ `/api/status` < 200 ms | `[ ]` |
+|     Mã     | Kịch bản bất lợi                       | Cách thực hiện                                                                                       | Kết quả kỳ vọng                                                                                                                                                                                                        | Trạng thái |
+| :--------: | :------------------------------------- | :--------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------: |
+| **ADV-01** | **Mất mạng giữa chừng & tự phục hồi**  | Tắt bộ phát Wi-Fi 5 phút khi ESP32 đang chạy, kích hoạt lửa trong lúc mất mạng, sau đó bật lại Wi-Fi | Lúc mất mạng: ESP32 vẫn báo cháy + bật bơm cục bộ; Backend đánh dấu `OFFLINE` qua LWT/90s. Khi có mạng lại: ESP32 tự kết nối MQTTS không cần reset và đồng bộ trạng thái lên Dashboard                                 |   `[ ]`    |
+| **ADV-02** | **Máy chủ dừng đột ngột rồi chạy lại** | Chạy `docker compose restart backend mosquitto` trong khi ESP32 vẫn hoạt động                        | ESP32 không bị treo, tự kết nối lại trong ≤ 10s; Backend khởi động lại không làm sai lệch `last_seen_at` nhờ bỏ qua bản tin `status` có `retain == true`; dữ liệu CSDL PostgreSQL được bảo toàn trong volume `pg_data` |   `[ ]`    |
